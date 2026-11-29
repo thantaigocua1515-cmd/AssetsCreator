@@ -1,0 +1,39 @@
+name: AssetStudio Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      brief:
+        description: Asset brief for the agent
+        required: true
+        type: string
+      source:
+        description: Optional repository asset path (assets/...)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: assetstudio-agent
+  cancel-in-progress: false
+
+jobs:
+  create-assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/run-agent.mjs
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ASSETSTUDIO_MCP_TOKEN: ${{ secrets.ASSETSTUDIO_MCP_TOKEN }}
+          ASSETSTUDIO_URL: ${{ vars.ASSETSTUDIO_URL }}
+          ASSETSTUDIO_AGENT_MODEL: ${{ vars.ASSETSTUDIO_AGENT_MODEL || 'gpt-5.4-mini' }}
+          ASSETSTUDIO_JOB: ${{ inputs.brief }}
+          ASSETSTUDIO_SOURCE: ${{ inputs.source }}

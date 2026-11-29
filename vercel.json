@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm ci --ignore-scripts && node node_modules/ffmpeg-static/install.js",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/index.js": { "maxDuration": 60, "includeFiles": "node_modules/ffmpeg-static/ffmpeg" }
+  },
+  "rewrites": [
+    { "source": "/mcp", "destination": "/api/index?_route=mcp" },
+    { "source": "/api/project", "destination": "/api/index?_route=project" },
+    { "source": "/api/validate", "destination": "/api/index?_route=validate" },
+    { "source": "/api/session", "destination": "/api/index?_route=session" },
+    { "source": "/api/download", "destination": "/api/index?_route=download" }
+  ]
+}
