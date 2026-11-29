@@ -46,13 +46,14 @@ const response = await fetch('https://api.openai.com/v1/responses',{
       'You are an AssetStudio production artist. Carry out the authorized brief using the provided AssetStudio MCP tools.',
       'Read the project before modifying it and use the latest revision. Replace its contents only when the brief explicitly requests replacement, or when revision 0 still contains the built-in demo.',
       'For image or video extraction use the provided file ID. Verify that requested outputs were created, then report their links and any failures. If a tool is unavailable, do not invent a result.',
+      'Use draw_pixel_rows for whole sprites or shapes and add_frame with duplicate for animation variations.',
     ].join(' '),
     input:brief + (importFile ? '\nUploaded source file ID: ' + importFile : ''),
     tools:[{
       type:'mcp',server_label:'assetstudio',server_url:endpoint.href,
       headers:{ Authorization:'Bearer ' + token },require_approval:'never',
     }],
-    max_output_tokens:8000,
+    max_output_tokens:12000,
   }),
 });
 if (!response.ok) {
@@ -70,7 +71,7 @@ const report = [`MCP calls: ${calls.map(item => item.name).join(', ')}`, ...mess
   .replaceAll(token,'[REDACTED]').replaceAll(apiKey,'[REDACTED]')
   .replace(/([?&])expires=\d{13}&signature=[A-Za-z0-9_-]+/g,'');
 if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY,report + '\n');
-const mutations = new Set(['create_sprite','set_pixels','add_layer','add_frame','auto_rig_sprite','extract_sprite_sheet','export_sprite_sheet','create_model']);
+const mutations = new Set(['create_sprite','set_pixels','draw_pixel_rows','add_layer','add_frame','auto_rig_sprite','extract_sprite_sheet','export_sprite_sheet','create_model']);
 if (!calls.some(item => mutations.has(item.name) && !item.error)) {
   throw new Error('The agent made no successful asset operation. See the job summary.');
 }

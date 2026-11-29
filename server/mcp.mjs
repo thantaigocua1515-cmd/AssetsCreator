@@ -59,6 +59,30 @@ export function createMcp({ origin } = {}) {
     }
     return project;
   }))));
+  server.registerTool('draw_pixel_rows', {
+    description: 'Paint pixel art from compact rows of palette symbols. A period clears a pixel and a space leaves it unchanged. Coordinates and frame index are zero-based. Requires current revision.',
+    inputSchema: {
+      revision, frame:coord, layer:z.string(), x:coord.default(0), y:coord.default(0),
+      palette:z.record(z.string().regex(/^[A-Za-z0-9@#%+*-]$/),pixelColor),
+      rows:z.array(z.string().min(1).max(128)).min(1).max(128),
+    },
+    annotations: { destructiveHint:true },
+  }, async ({revision,frame,layer,x,y,palette,rows}) => text(summary(await changeProject(revision, project => {
+    if (!project.frames[frame] || !project.layers.some(item => item.id === layer)) throw new Error('Unknown frame or layer');
+    if (y + rows.length > project.height || rows.some(row => x + row.length > project.width)) {
+      throw new Error('Pixel rows exceed the canvas bounds.');
+    }
+    const data = project.frames[frame].pixels[layer];
+    rows.forEach((row,dy) => {
+      for (let dx = 0; dx < row.length; dx++) {
+        const symbol = row[dx];
+        if (symbol === ' ') continue;
+        if (symbol !== '.' && !Object.hasOwn(palette,symbol)) throw new Error(`Unknown palette symbol: ${symbol}`);
+        data[(y+dy)*project.width+x+dx] = symbol === '.' ? null : palette[symbol];
+      }
+    });
+    return project;
+  }))));
   server.registerTool('add_layer', {
     description: 'Insert a new transparent layer at the top of the layer stack.',
     inputSchema: { revision, name:z.string().trim().min(1).max(100) },

@@ -18,7 +18,7 @@ Web và MCP cùng đọc và ghi project pixel trên Blob. Các file agent tạo
 2. Mở **Actions → AssetStudio Agent → Run workflow**. Điền yêu cầu đầu ra đủ cụ thể để agent kiểm tra kết quả. Ví dụ `Tạo sprite 32×32 cho quái slime xanh, 4 frame idle, rồi xuất sprite sheet PNG và atlas JSON.` Để xử lý ảnh hoặc video có sẵn, commit file vào `assets/` rồi điền đường dẫn vào mục **source**. File nguồn upload qua MCP giới hạn 3 MiB.
 3. Đăng nhập editor Vercel rồi mở **Summary** của lần chạy để nhận kết quả và link tải. Runner dùng OpenAI Responses API với MCP từ xa nên không có bước duyệt từng tool call. Mỗi lần chạy dùng quota API và xử lý chung trên một project pixel. Nếu muốn sửa hoặc thay thế project hiện có, ghi rõ điều đó trong yêu cầu.
 
-Để chạy theo lịch, thêm trigger `schedule` vào workflow và dùng một brief cố định khi không có `workflow_dispatch` input. Chỉ đặt lịch khi bạn cần tác vụ định kỳ. Lịch của workflow dùng UTC.
+Để agent tự chạy mỗi ngày lúc 10:00 giờ Việt Nam, đặt repository variable `ASSETSTUDIO_SCHEDULED_BRIEF` với yêu cầu định kỳ. Có thể đặt thêm `ASSETSTUDIO_SCHEDULED_SOURCE` nếu brief dùng một file trong `assets/`. Xóa brief để dừng các lần chạy theo lịch.
 
 ## Kết nối từ client MCP khác
 
@@ -32,4 +32,4 @@ bearer_token_env_var = "ASSETSTUDIO_MCP_TOKEN"
 
 Đặt khóa trong secret hoặc biến môi trường của runner. Với OpenAI Responses API, dùng remote MCP tool có `server_url`, header `Authorization` và `require_approval` theo quyền bạn muốn cấp. Runner tại `scripts/run-agent.mjs` là ví dụ hoàn chỉnh.
 
-Agent nên đọc `get_project` trước mỗi lần ghi, rồi dùng revision mới trả về. Dùng `upload_source` và `extract_sprite_sheet` cho nguồn có sẵn, `create_model` cho GLB từ khối 3D, và `export_sprite_sheet` để tải PNG cùng atlas JSON.
+Agent nên đọc `get_project` trước mỗi lần ghi, rồi dùng revision mới trả về. Dùng `draw_pixel_rows` để vẽ cả mảng pixel bằng ký hiệu màu, `upload_source` và `extract_sprite_sheet` cho nguồn có sẵn, `create_model` cho GLB từ khối 3D, và `export_sprite_sheet` để tải PNG cùng atlas JSON.

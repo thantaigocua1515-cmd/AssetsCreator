@@ -1,6 +1,8 @@
 name: AssetStudio Agent
 
 on:
+  schedule:
+    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
       brief:
@@ -20,6 +22,7 @@ concurrency:
 
 jobs:
   create-assets:
+    if: github.event_name == 'workflow_dispatch' || vars.ASSETSTUDIO_SCHEDULED_BRIEF != ''
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:
@@ -35,5 +38,5 @@ jobs:
           ASSETSTUDIO_MCP_TOKEN: ${{ secrets.ASSETSTUDIO_MCP_TOKEN }}
           ASSETSTUDIO_URL: ${{ vars.ASSETSTUDIO_URL }}
           ASSETSTUDIO_AGENT_MODEL: ${{ vars.ASSETSTUDIO_AGENT_MODEL || 'gpt-5.4-mini' }}
-          ASSETSTUDIO_JOB: ${{ inputs.brief }}
-          ASSETSTUDIO_SOURCE: ${{ inputs.source }}
+          ASSETSTUDIO_JOB: ${{ inputs.brief || vars.ASSETSTUDIO_SCHEDULED_BRIEF }}
+          ASSETSTUDIO_SOURCE: ${{ inputs.source || (github.event_name == 'schedule' && vars.ASSETSTUDIO_SCHEDULED_SOURCE) || '' }}
