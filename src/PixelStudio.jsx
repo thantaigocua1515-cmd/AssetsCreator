@@ -6,7 +6,10 @@ import {
   FolderOpen, Image, Undo2, Redo2, Play, Pause, SkipBack, SkipForward, Ghost,
   SlidersHorizontal, Palette, Crosshair, MousePointer2, Ellipsis, Scan, PanelTop,
 } from 'lucide-react';
-import { blank, DEFAULT_COLOR, frameCanvas, newProject, PALETTE, sendJson, uid } from './project';
+import {
+  blank, DEFAULT_COLOR, EDITOR_MAX_DIMENSION, frameCanvas, MAX_CELLS, newProject, PALETTE,
+  projectCells, sendJson, uid,
+} from './project';
 import { fill, line, paint, shape } from './pixels';
 import { IconButton, Modal, Range, Thumb } from './ui';
 
@@ -19,6 +22,16 @@ const tools = [
 ];
 const shapes = ['line', 'rectangle', 'ellipse'];
 const bounded = (value, min, max) => Math.max(min, Math.min(max, value));
+const pixelBudgetMessage = 'Project pixel budget reached (8,388,608 cells). Use a smaller canvas or fewer frames/layers.';
+function copyEditedRaster(project, frameIndex, layerId) {
+  const frames = project.frames.slice();
+  const frame = frames[frameIndex];
+  frames[frameIndex] = {
+    ...frame,
+    pixels: { ...frame.pixels, [layerId]: frame.pixels[layerId].slice() },
+  };
+  return { ...project, frames };
+}
 
 export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, active }) {
   const { project, commit, update, history, restore } = store;
@@ -42,8 +55,14 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
   const [viewport, setViewport] = useState([600,520]);
   const canvas = useRef(null), stage = useRef(null), gesture = useRef(null), clipboard = useRef(null);
   const importInput = useRef(null);
+  const zoomRef = useRef(zoom), panRef = useRef(pan), pxSizeRef = useRef(1);
   const index = Math.min(frameIndex, project.frames.length - 1);
   const pxSize = Math.max(1, Math.floor(Math.min((viewport[0] - 106) / project.width, (viewport[1] - 76) / project.height)));
+  const maxZoom = Math.max(4,64 / pxSize);
+  const viewportReady = viewport[0] > 106 && viewport[1] > 76;
+  zoomRef.current = zoom;
+  panRef.current = pan;
+  pxSizeRef.current = pxSize;
   const width = Math.round(project.width * pxSize * zoom);
   const height = Math.round(project.height * pxSize * zoom);
   const toolName = tools.find(entry => entry[0] === tool)[2];
@@ -53,6 +72,55 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
     observer.observe(stage.current);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    const target = stage.current;
+    const onWheel = event => {
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey) {
+        const bounds = target.getBoundingClientRect();
+        const center = [event.clientX - bounds.left - bounds.width / 2, event.clientY - bounds.top - bounds.height / 2];
+        const oldZoom = zoomRef.current;
+        const nextZoom = bounded(oldZoom * Math.exp(-event.deltaY * 0.002),0.25,Math.max(4,64 / pxSizeRef.current));
+        const ratio = nextZoom / oldZoom;
+        const nextPan = [
+          center[0] - (center[0] - panRef.current[0]) * ratio,
+          center[1] - (center[1] - panRef.current[1]) * ratio,
+        ];
+        zoomRef.current = nextZoom;
+        panRef.current = nextPan;
+        setZoom(nextZoom);
+        setPan(nextPan);
+      } else {
+        const nextPan = [
+          panRef.current[0] - (event.shiftKey ? event.deltaY : event.deltaX),
+          panRef.current[1] - (event.shiftKey ? 0 : event.deltaY),
+        ];
+        panRef.current = nextPan;
+        setPan(nextPan);
+      }
+    };
+    target.addEventListener('wheel',onWheel,{ passive:false });
+    return () => target.removeEventListener('wheel',onWheel);
+  }, []);
+
+  const zoomBy = factor => {
+    const nextZoom = bounded(zoomRef.current * factor,0.25,maxZoom);
+    zoomRef.current = nextZoom;
+    setZoom(nextZoom);
+  };
+  const resetView = () => {
+    if (!viewportReady) return;
+    const fitZoom = Math.min(1,(viewport[0] - 106) / (project.width * pxSize),(viewport[1] - 76) / (project.height * pxSize));
+    const nextZoom = bounded(fitZoom,0.25,maxZoom);
+    const nextPan = [0,0];
+    zoomRef.current = nextZoom;
+    panRef.current = nextPan;
+    setZoom(nextZoom);
+    setPan(nextPan);
+  };
+  useEffect(() => { resetView(); }, [project.width, project.height, viewportReady]);
+  useEffect(() => { setZoom(value => bounded(value,0.25,maxZoom)); }, [maxZoom]);
 
   useLayoutEffect(() => {
     const target = canvas.current;
@@ -123,7 +191,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
       if (!source) setSelection(box(position, position));
     } else {
       if (!layer.visible) return notify('Show the selected layer before drawing.');
-      const copy = structuredClone(project);
+      const copy = copyEditedRaster(project,index,layer.id);
       gesture.current = { kind: tool, start: position, last: position, copy };
       if (tool === 'fill') {
         const value = color + (opacity === 100 ? '' : Math.round(opacity * 2.55).toString(16).padStart(2, '0'));
@@ -143,11 +211,13 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
     const active = gesture.current;
     if (!active) return;
     if (active.kind === 'pan') {
-      setPan([active.pan[0] + event.clientX - active.screen[0], active.pan[1] + event.clientY - active.screen[1]]);
+      const nextPan = [active.pan[0] + event.clientX - active.screen[0], active.pan[1] + event.clientY - active.screen[1]];
+      panRef.current = nextPan;
+      setPan(nextPan);
     } else if (active.kind === 'select') {
       setSelection(box(active.start, point));
     } else if (active.kind === 'move') {
-      const copy = structuredClone(project);
+      const copy = copyEditedRaster(project,index,layer.id);
       const { source } = active;
       const x = bounded(source.x + point[0] - active.start[0], 0, project.width - source.w);
       const y = bounded(source.y + point[1] - active.start[1], 0, project.height - source.h);
@@ -158,7 +228,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
       setPreview(copy);
     } else if (active.kind !== 'fill') {
       if (shapes.includes(active.kind)) {
-        active.copy = structuredClone(project);
+        active.copy = copyEditedRaster(project,index,layer.id);
         stroke(active.copy, shape(active.kind, active.start, point), false);
       } else stroke(active.copy, line(...active.last, ...point), active.kind === 'eraser');
       active.last = point;
@@ -176,6 +246,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
   };
   const addFrame = (duplicate = false) => {
     if (project.frames.length >= 128) return notify('A project can hold up to 128 frames.');
+    if (projectCells(project) + project.width * project.height * project.layers.length > MAX_CELLS) return notify(pixelBudgetMessage);
     const committed = commit(copy => copy.frames.splice(index + 1, 0, {
       id: uid(), pixels: duplicate ? structuredClone(copy.frames[index].pixels) :
         Object.fromEntries(copy.layers.map(layer => [layer.id, blank(copy.width, copy.height)])),
@@ -189,6 +260,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
   };
   const addLayer = () => {
     if (project.layers.length >= 24) return notify('A project can hold up to 24 layers.');
+    if (projectCells(project) + project.width * project.height * project.frames.length > MAX_CELLS) return notify(pixelBudgetMessage);
     const id = uid();
     const committed = commit(copy => {
       copy.layers.unshift({ id, name: `Layer ${copy.layers.length + 1}`, opacity: 1, visible: true });
@@ -227,6 +299,9 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
         }
         return;
       }
+      if (key === '+' || key === '=') { event.preventDefault(); zoomBy(1.25); }
+      if (key === '-') { event.preventDefault(); zoomBy(1 / 1.25); }
+      if (key === '0') { event.preventDefault(); resetView(); }
       if (key === 'escape') setSelection(null);
       if (key === 'delete' && selection) commit(copy => clearSelection(copy, readSelection(copy)));
       if (key === ' ' && !event.target.closest('button')) { event.preventDefault(); setPlaying(value => !value); }
@@ -251,7 +326,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
         if (!response.ok) throw new Error('Select a valid AssetStudio project JSON.');
       } else {
         const bitmap = await createImageBitmap(file);
-        const scale = Math.min(1, 128 / Math.max(bitmap.width, bitmap.height));
+        const scale = Math.min(1, EDITOR_MAX_DIMENSION / Math.max(bitmap.width, bitmap.height));
         const width = Math.max(1, Math.round(bitmap.width * scale)), height = Math.max(1, Math.round(bitmap.height * scale));
         const image = document.createElement('canvas');
         image.width = width; image.height = height;
@@ -266,12 +341,15 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
         if (scale !== 1) notify(`Image resized to ${width} × ${height} for Pixel Studio.`);
       }
       update(imported, project);
-      setFrameIndex(0); setPan([0,0]); setZoom(1); setSelection(null);
+      setFrameIndex(0); resetView(); setSelection(null);
     } catch (error) { notify(error.message); }
   }
 
-  const ruler = (length, axis) => Array.from({ length: Math.ceil(length / 8) }, (_, i) =>
-    <span key={i} style={{ [axis]: `${i * 8 / length * 100}%` }}>{i * 8}</span>);
+  const ruler = (length, axis) => {
+    const step = [8,16,32,64,128,256,512].find(value => value * width / project.width >= 32) || 512;
+    return Array.from({ length: Math.ceil(length / step) }, (_, i) =>
+      <span key={i} style={{ [axis]: `${i * step / length * 100}%` }}>{i * step}</span>);
+  };
 
   return <>
     <div className="pixel-layout">
@@ -316,24 +394,24 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
             <IconButton icon={Grid3X3} label="Pixel grid" active={grid} onClick={() => setGrid(value => !value)} />
             <IconButton icon={FlipHorizontal2} label="Horizontal symmetry" active={mirror} onClick={() => setMirror(value => !value)} />
             <i />
-            <IconButton icon={Minus} label="Zoom out" onClick={() => setZoom(z => bounded(z - 0.25, 0.25, 4))} />
+            <IconButton icon={Minus} label="Zoom out" onClick={() => zoomBy(1 / 1.25)} />
             <span className="zoom-value">{Math.round(zoom * 100)}%</span>
-            <IconButton icon={Plus} label="Zoom in" onClick={() => setZoom(z => bounded(z + 0.25, 0.25, 4))} />
-            <IconButton icon={Maximize} label="Fit canvas" onClick={() => { setPan([0,0]); setZoom(1); }} />
+            <IconButton icon={Plus} label="Zoom in" onClick={() => zoomBy(1.25)} />
+            <IconButton icon={Maximize} label="Fit canvas" onClick={resetView} />
           </div>
         </div>
         <div className="stage" ref={stage}>
-          <div className="artboard" style={{ width, height, transform: `translate(${pan[0]}px, ${pan[1]}px)` }}>
+          <div className="artboard" style={{ width, height, transform: `translate(calc(-50% + ${pan[0]}px), calc(-50% + ${pan[1]}px))` }}>
             <div className="ruler ruler-x">{ruler(project.width, 'left')}</div>
             <div className="ruler ruler-y">{ruler(project.height, 'top')}</div>
             <div className="origin-marker" />
             <canvas ref={canvas} className={`pixel-canvas tool-${tool}`} aria-label="Pixel drawing canvas" onPointerDown={startDraw} onPointerMove={moveDraw} onPointerUp={finishDraw} onPointerCancel={finishDraw} onPointerLeave={() => setCursor(null)} />
-            {grid && <div className="pixel-grid" style={{ backgroundSize: `${width / project.width}px ${height / project.height}px` }} />}
+            {grid && width / project.width >= 4 && <div className="pixel-grid" style={{ backgroundSize: `${width / project.width}px ${height / project.height}px` }} />}
             {mirror && <div className="symmetry-guide" />}
             {selection && <div className="selection-box" style={{ left: `${selection.x / project.width * 100}%`, top: `${selection.y / project.height * 100}%`, width: `${selection.w / project.width * 100}%`, height: `${selection.h / project.height * 100}%` }} />}
           </div>
           <span className="stage-tool"><MousePointer2 size={12} /> {toolName}{cursor ? `  ·  ${cursor[0]}, ${cursor[1]}` : ''}</span>
-          <button className="stage-fit icon-btn" title="Fit canvas" aria-label="Center canvas" onClick={() => { setPan([0,0]); setZoom(1); }}><Scan size={16} /></button>
+          <button className="stage-fit icon-btn" title="Fit canvas" aria-label="Center canvas" onClick={resetView}><Scan size={16} /></button>
         </div>
         <section className="timeline" aria-label="Animation timeline">
           <div className="timeline-tools">
@@ -392,7 +470,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
         if (!name) return;
         if (dialog.type === 'new') {
           update(newProject(name, dialog.width, dialog.height), project);
-          setFrameIndex(0); setZoom(1); setPan([0,0]); setSelection(null);
+          setFrameIndex(0); resetView(); setSelection(null);
         } else if (dialog.type === 'rename') commit(copy => { copy.name = name; });
         else commit(copy => {
           const item = copy.layers.find(layer => layer.id === dialog.id);
@@ -402,7 +480,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
         setDialog(null);
       }}>
         <label>Name<input autoFocus required maxLength={70} value={dialog.value} onChange={e => setDialog(d => ({ ...d, value: e.target.value }))} /></label>
-        {dialog.type === 'new' && <div className="form-row">{['width','height'].map(key => <label key={key}>{key}<input required type="number" min="1" max="128" value={dialog[key]} onChange={e => setDialog(d => ({ ...d, [key]: Number(e.target.value) }))} /></label>)}</div>}
+        {dialog.type === 'new' && <div className="form-row">{['width','height'].map(key => <label key={key}>{key}<input required type="number" min="1" max={EDITOR_MAX_DIMENSION} value={dialog[key]} onChange={e => setDialog(d => ({ ...d, [key]: Number(e.target.value) }))} /></label>)}</div>}
         {dialog.opacity !== undefined && <Range label="Layer opacity" min={0} max={100} value={Math.round(dialog.opacity*100)} format={v => `${v}%`} onChange={v => setDialog(d => ({ ...d, opacity:v/100 }))} />}
         <button className="primary-btn" type="submit">{dialog.type === 'new' ? 'Create sprite' : 'Save changes'}</button>
       </form>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Film, ImagePlus, RefreshCw, Download, Images, FileJson } from 'lucide-react';
-import { download, downloadCanvas, frameCanvas, makeAtlas, newProject, uid } from './project';
+import { download, downloadCanvas, EDITOR_MAX_DIMENSION, frameCanvas, makeAtlas, MAX_CELLS, newProject, uid } from './project';
 import { removeCornerColor, sliceRects } from './slice';
 
 const frameOf = (canvas, duration) => ({ canvas, width: canvas.width, height: canvas.height, duration });
@@ -151,15 +151,15 @@ export default function SpriteSheet({ project, onEdit, onExport, notify }) {
   function editFrames() {
     if (!extracted) return onEdit(null);
     const w = Math.max(...frames.map(frame => frame.width)), h = Math.max(...frames.map(frame => frame.height));
-    const scale = Math.min(1, 128 / Math.max(w,h), Math.sqrt(1950000 / (w*h*frames.length)));
-    const result = newProject(fileName.slice(0, 100) || 'Imported frames', Math.max(1, Math.round(w*scale)), Math.max(1, Math.round(h*scale)));
+    const scale = Math.min(1, EDITOR_MAX_DIMENSION / Math.max(w,h), Math.sqrt(MAX_CELLS / (w*h*frames.length)));
+    const result = newProject(fileName.slice(0, 100) || 'Imported frames', Math.max(1, Math.floor(w*scale)), Math.max(1, Math.floor(h*scale)));
     result.fps = Math.max(1, Math.min(60, Math.round(1000/(frames[0].duration || 125))));
     result.frames = frames.map(frame => {
       const scratch = document.createElement('canvas');
       scratch.width = result.width; scratch.height = result.height;
       const ctx = scratch.getContext('2d');
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(frame.canvas,0,0,Math.max(1,Math.round(frame.width * scale)),Math.max(1,Math.round(frame.height * scale)));
+      ctx.drawImage(frame.canvas,0,0,Math.max(1,Math.floor(frame.width * scale)),Math.max(1,Math.floor(frame.height * scale)));
       const { data } = ctx.getImageData(0,0,result.width,result.height);
       return { id: uid(), pixels: { base: Array.from({ length: result.width * result.height }, (_, i) =>
         data[i*4+3] ? '#' + Array.from(data.subarray(i*4,i*4+4)).map(v => v.toString(16).padStart(2,'0')).join('') : null) } };

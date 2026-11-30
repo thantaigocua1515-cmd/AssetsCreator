@@ -94,6 +94,28 @@ test('MCP upgrade through HTTP', async t => {
     assert.equal((await response.json()).error,'Invalid MCP access key');
   });
 
+  await t.test('Web auth runs before large project body parsing', async () => {
+    const previousWebToken = process.env.ASSETSTUDIO_WEB_TOKEN;
+    process.env.ASSETSTUDIO_WEB_TOKEN = 'test-only-web-token';
+    try {
+      const body = Buffer.alloc(24 * 1024 * 1024 + 1, 0x20);
+      const unauthorized = await fetch(new URL('/api/project',endpoint),{
+        method:'PUT',headers:{'Content-Type':'application/json'},body,
+      });
+      assert.equal(unauthorized.status,401);
+      assert.equal((await unauthorized.json()).error,'Sign in to open the shared workspace.');
+
+      const tooLarge = await fetch(new URL('/api/session',endpoint),{
+        method:'POST',headers:{'Content-Type':'application/json'},body,
+      });
+      assert.equal(tooLarge.status,413);
+      assert.equal(typeof (await tooLarge.json()).error,'string');
+    } finally {
+      if (previousWebToken === undefined) delete process.env.ASSETSTUDIO_WEB_TOKEN;
+      else process.env.ASSETSTUDIO_WEB_TOKEN = previousWebToken;
+    }
+  });
+
   await t.test('Atomic 24-frame batch, frame IDs, layer names and color normalization', async () => {
     const operations = Array.from({length:24},(_,i)=>[
       {op:'add_frame',name:`run-${i}`,duration:100},

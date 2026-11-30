@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sampleProject, sendJson } from './project';
+import { MAX_CELLS, projectCells, sampleProject, sendJson } from './project';
 
 export function useProject(notify) {
   const [project, setProject] = useState(sampleProject);
@@ -8,8 +8,8 @@ export function useProject(notify) {
   const [setupProblem, setSetupProblem] = useState(null);
   const state = useRef({ project, rev: null, dirty: false, busy: false });
   const update = useCallback((value, previous) => {
-    if (value.width * value.height * value.frames.length * value.layers.length > 2_000_000) {
-      notify('Project limit reached. Reduce the number of frames, layers, or pixels.');
+    if (projectCells(value) > MAX_CELLS) {
+      notify('Project pixel budget reached (8,388,608 cells). Use a smaller canvas or fewer frames/layers.');
       return false;
     }
     state.current.project = value;

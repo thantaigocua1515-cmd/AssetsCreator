@@ -14,7 +14,10 @@ import { findKey, keyBindings, validScope, withWorkspace } from './workspace.mjs
 
 export const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit:'24mb' }));
+const json = express.json({ limit:'24mb' });
+const projectJson = express.json({ limit:'128mb' });
+const projectRoutes = new Set(['/api/project','/api/validate']);
+app.use((req,res,next) => projectRoutes.has(req.path) ? next() : json(req,res,next));
 
 const webSecret = () => process.env.ASSETSTUDIO_WEB_TOKEN || process.env.ASSETSTUDIO_MCP_TOKEN;
 const mcpSecret = () => process.env.ASSETSTUDIO_MCP_TOKEN;
@@ -69,11 +72,11 @@ app.get('/api/project', authorizedWeb, async (req,res) => {
   }
   sendProject(req,res,value);
 });
-app.post('/api/validate', authorizedWeb, (req,res) => {
+app.post('/api/validate', authorizedWeb, projectJson, (req,res) => {
   const result = projectSchema.safeParse(req.body);
   res.status(result.success ? 200 : 400).json({ valid:result.success });
 });
-app.put('/api/project', authorizedWeb, async (req,res,next) => {
+app.put('/api/project', authorizedWeb, projectJson, async (req,res,next) => {
   try {
     const { revision, project } = req.body || {};
     if (!Number.isSafeInteger(revision) || revision < 0) return res.status(400).json({ error:'Invalid revision' });
