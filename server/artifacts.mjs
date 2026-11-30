@@ -15,7 +15,7 @@ export const downloadSecret=()=>process.env.ASSETSTUDIO_ARTIFACT_SECRET || proce
 
 function sign(file,expires,scope) {
   const secret=downloadSecret();
-  if (!secret) throw new AssetError('INVALID_ARGUMENT','Set ASSETSTUDIO_ARTIFACT_SECRET to sign hosted downloads.');
+  if (!secret) throw new AssetError('NOT_CONFIGURED','Set ASSETSTUDIO_ARTIFACT_SECRET to sign hosted downloads.',{missing:['ASSETSTUDIO_ARTIFACT_SECRET']});
   return createHmac('sha256',secret).update(`assetstudio-download\n${file}\n${expires}`+(scope ? '\n'+scope : '')).digest('base64url');
 }
 
@@ -91,7 +91,10 @@ export async function readArtifact(file) {
 
 
 export async function publicArtifact(file,data,contentType) {
-  if (!hosted || !process.env.ASSETSTUDIO_PUBLIC_BLOB_TOKEN) {
+  if (!process.env.ASSETSTUDIO_PUBLIC_BLOB_TOKEN) {
+    throw new AssetError('NOT_CONFIGURED','Configure a separate public Blob store with ASSETSTUDIO_PUBLIC_BLOB_TOKEN.',{missing:['ASSETSTUDIO_PUBLIC_BLOB_TOKEN']});
+  }
+  if (!hosted) {
     throw new AssetError('INVALID_ARGUMENT','Configure a separate public Blob store with ASSETSTUDIO_PUBLIC_BLOB_TOKEN.');
   }
   return (await publishBlob(prefix+file,data,contentType)).url;

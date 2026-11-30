@@ -14,6 +14,7 @@ import sharp from 'sharp';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { posedBones, segmentDistance } from '../src/rig.js';
 
 test('MCP upgrade through HTTP', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'assetstudio-upgrade-'));
@@ -134,6 +135,13 @@ test('MCP upgrade through HTTP', async t => {
     await fail('auto_rig_sprite',{projectId:B,frame:0},'EMPTY_FRAME');
   });
 
+  await t.test('Default project updatedAt follows writes',async()=>{
+    const before=(await ok('list_projects',{limit:50})).projects.find(project=>project.projectId==='default');
+    await ok('set_pixels',{revision:before.revision,frame:0,layer:'slime',pixels:[{x:0,y:0,color:'#abc'}]});
+    const after=(await ok('list_projects',{limit:50})).projects.find(project=>project.projectId==='default');
+    assert.notEqual(after.updatedAt,before.updatedAt);
+  });
+
   await t.test('Upload sniffing and pixel-identical editable grid import', async () => {
     await fail('upload_source',{name:'x.png',base64:Buffer.from('plain text').toString('base64')},'INVALID_FILE');
     await fail('import_from_url',{url:'https://127.0.0.1/x.png'},'INVALID_ARGUMENT');
@@ -199,6 +207,136 @@ test('MCP upgrade through HTTP', async t => {
     }
   });
 
+  await t.test('Rig posing, animation presets, shift and ellipse rasterization',async()=>{
+    const pixels=[];
+    const addRect=(left,top,right,bottom)=>{
+      for(let y=top;y<=bottom;y++) for(let x=left;x<=right;x++) pixels.push({x,y,color:'#f44'});
+    };
+    addRect(13,0,20,7);
+    addRect(14,8,19,16);
+    addRect(8,9,31,11);
+    addRect(13,17,15,26);
+    addRect(18,17,20,26);
+    const counts=async(projectId,frame)=>{
+      const result=await call('get_frame',{projectId,frame,scale:1,includePixels:true,layers:['base']});
+      assert(!result.isError,JSON.stringify(result.structuredContent));
+      return result.structuredContent.pixels.base.filter(color=>color!==null).length;
+    };
+    const componentCount=async(projectId,frame)=>{
+      const result=await call('get_frame',{projectId,frame,scale:1,includePixels:true,layers:['base']});
+      assert(!result.isError,JSON.stringify(result.structuredContent));
+      const pixels=result.structuredContent.pixels.base,visited=new Uint8Array(pixels.length);
+      let components=0;
+      for(let i=0;i<pixels.length;i++) {
+        if(pixels[i]===null || visited[i]) continue;
+        components++;
+        const queue=[i];
+        visited[i]=1;
+        for(let at=0;at<queue.length;at++) {
+          const current=queue[at],x=current%32,y=Math.floor(current/32);
+          for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) {
+            const nx=x+dx,ny=y+dy;
+            if(nx<0 || ny<0 || nx>=32 || ny>=32) continue;
+            const next=ny*32+nx;
+            if(pixels[next]!==null && !visited[next]) { visited[next]=1;queue.push(next); }
+          }
+        }
+      }
+      return components;
+    };
+    const rigidPose=(pixels,bones)=>{
+      const skeleton=posedBones(bones,{'arm-r':90}),owners=new Int32Array(32*32);
+      for(let i=0;i<owners.length;i++) {
+        const x=i%32+0.5,y=Math.floor(i/32)+0.5;
+        let nearest=0,distance=Infinity;
+        for(let b=0;b<bones.length;b++) {
+          const candidate=segmentDistance(x,y,bones[b]);
+          if(candidate<distance) { nearest=b;distance=candidate; }
+        }
+        owners[i]=nearest;
+      }
+      const target=Array(32*32).fill(null);
+      for(let ty=0;ty<32;ty++) for(let tx=0;tx<32;tx++) {
+        const targetIndex=ty*32+tx;
+        for(let b=0;b<bones.length;b++) {
+          const posed=skeleton[b],dx=tx+0.5-posed.start[0],dy=ty+0.5-posed.start[1];
+          const cos=Math.cos(posed.rotation),sin=Math.sin(posed.rotation);
+          const sx=Math.floor(bones[b].start[0]+dx*cos+dy*sin);
+          const sy=Math.floor(bones[b].start[1]-dx*sin+dy*cos);
+          if(sx<0 || sy<0 || sx>=32 || sy>=32) continue;
+          const source=sy*32+sx;
+          if(pixels[source]!==null && owners[source]===b) target[targetIndex]=pixels[source];
+        }
+      }
+      return target;
+    };
+    const diff=async(projectId,a,b)=>(await ok('diff_frames',{projectId,a,b})).changedPixels;
+    for(const preset of ['idle-bob','walk','run','attack-slash','hurt-flash','death-fall','jump']) {
+      const project=await newProject(`Animation ${preset}`);
+      await ok('set_pixels',{projectId:project.projectId,revision:0,frame:0,layer:'base',pixels});
+      const generated=await ok('generate_animation',{projectId:project.projectId,revision:1,sourceFrame:0,preset,frames:4,tag:preset});
+      assert.equal(generated.changed.frameIds.length,4);
+      for(let i=0;i<3;i++) assert((await diff(project.projectId,generated.changed.frameIds[i],generated.changed.frameIds[i+1]))>0,preset);
+      if(['idle-bob','walk','run'].includes(preset)) {
+        const source=await counts(project.projectId,0);
+        for(const frame of generated.changed.frameIds) {
+          const count=await counts(project.projectId,frame);
+          assert(Math.abs(count-source)<=source*0.15,`${preset} opaque count ${count} differs from ${source}`);
+        }
+      }
+      if(preset==='walk') {
+        assert((await diff(project.projectId,0,generated.changed.frameIds[0]))>0);
+        assert((await diff(project.projectId,0,generated.changed.frameIds[2]))>0);
+      }
+    }
+
+    const poseProject=await newProject('Rotated Rig');
+    await ok('set_pixels',{projectId:poseProject.projectId,revision:0,frame:0,layer:'base',pixels});
+    const rig=await ok('auto_rig_sprite',{projectId:poseProject.projectId,revision:1,frame:0,save:true,preset:'humanoid'});
+    const posed=await ok('pose_from_rig',{projectId:poseProject.projectId,revision:rig.revision,sourceFrame:0,toFrame:'new',bones:{'arm-r':{rotate:90}}});
+    const originalCount=await counts(poseProject.projectId,0);
+    assert(Math.abs(await counts(poseProject.projectId,posed.changed.frameId)-originalCount)<=originalCount*0.15);
+    assert.equal(await componentCount(poseProject.projectId,posed.changed.frameId),1);
+    const detached=await ok('pose_from_rig',{projectId:poseProject.projectId,revision:posed.revision,sourceFrame:0,toFrame:'new',bones:{'forearm-r':{translate:{x:6,y:0}}}});
+    assert(await counts(poseProject.projectId,detached.changed.frameId)<=originalCount*1.05);
+
+    const layered=await newProject('Layered Joint Fill');
+    const isRightArm=({x,y})=>y>=9 && y<=11 && x>=21;
+    const body=await ok('set_pixels',{projectId:layered.projectId,revision:0,frame:0,layer:'base',pixels:pixels.filter(pixel=>!isRightArm(pixel))});
+    const added=await ok('add_layer',{projectId:layered.projectId,revision:body.revision,name:'Right Arm'});
+    const armLayer=added.changed.layerId;
+    const arm=await ok('set_pixels',{projectId:layered.projectId,revision:added.revision,frame:0,layer:armLayer,pixels:pixels.filter(isRightArm)});
+    const layeredRig=await ok('auto_rig_sprite',{projectId:layered.projectId,revision:arm.revision,frame:0,save:true,preset:'humanoid'});
+    const layeredPose=await ok('pose_from_rig',{projectId:layered.projectId,revision:layeredRig.revision,sourceFrame:0,toFrame:'new',bones:{'arm-r':{rotate:90}}});
+    const layeredSource=await call('get_frame',{projectId:layered.projectId,frame:0,scale:1,includePixels:true,layers:['base',armLayer]});
+    const layeredOutput=await call('get_frame',{projectId:layered.projectId,frame:layeredPose.changed.frameId,scale:1,includePixels:true,layers:['base',armLayer]});
+    const sourcePixels=layeredSource.structuredContent.pixels,outputPixels=layeredOutput.structuredContent.pixels;
+    const baseRigid=rigidPose(sourcePixels.base,layeredRig.bones);
+    const armRigid=rigidPose(sourcePixels[armLayer],layeredRig.bones);
+    const baseBridges=outputPixels.base.flatMap((pixel,index)=>baseRigid[index]===null && pixel!==null ? [index] : []);
+    assert(baseBridges.length>0);
+    assert(baseBridges.every(index=>armRigid[index]===null));
+
+    const shifted=await newProject('Shift Clipping',8,8);
+    await ok('set_pixels',{projectId:shifted.projectId,revision:0,frame:0,layer:'base',pixels:[{x:7,y:4,color:'#fff'}]});
+    const shift=await ok('shift',{projectId:shifted.projectId,revision:1,frame:0,layer:'base',dx:2,dy:0});
+    assert.equal(shift.changed.count,0);
+    assert.equal(await counts(shifted.projectId,0),0);
+
+    const ellipse=await newProject('Ellipse Symmetry',16,16);
+    await ok('draw_ellipse',{projectId:ellipse.projectId,revision:0,frame:0,layer:'base',cx:8,cy:8,rx:5,ry:3,color:'#fff'});
+    const image=await call('get_frame',{projectId:ellipse.projectId,frame:0,scale:1,includePixels:true,layers:['base']});
+    const raster=image.structuredContent.pixels.base;
+    for(let y=0;y<16;y++) {
+      for(let offset=0;offset<=7;offset++) {
+        assert.equal(raster[y*16+8-offset],raster[y*16+8+offset]);
+      }
+    }
+    for(let offset=0;offset<=7;offset++) {
+      assert.deepEqual(raster.slice((8-offset)*16,(9-offset)*16),raster.slice((8+offset)*16,(9+offset)*16));
+    }
+  });
+
 
   await t.test('Shared GLB skeleton, animation and editable model',async()=>{
     const parts=[
@@ -236,15 +374,38 @@ test('MCP upgrade through HTTP', async t => {
     const tilesetId=tileSet.projectId;
     await ok('set_tile',{projectId:tilesetId,revision:0,tile:1,palette:{a:'#123'},rows:['aaaa']});
     assert.equal((await ok('check_seamless',{projectId:tilesetId,tile:1})).seamless,false);
-    const auto=await ok('generate_autotile',{projectId:tilesetId,scheme:'blob47',source:{center:1}});
+    const autoSource=await ok('create_tileset',{tileWidth:8,tileHeight:8,columns:1,rows:1});
+    await ok('set_tile',{projectId:autoSource.projectId,revision:0,tile:0,palette:{a:'#123456'},rows:Array(8).fill('aaaaaaaa')});
+    const auto=await ok('generate_autotile',{projectId:autoSource.projectId,scheme:'blob47',source:{center:0}});
     assert.equal(auto.masks.length,47);
+    const autotileFrame=await call('get_frame',{projectId:auto.projectId,frame:0,scale:1});
+    const autotileImage=PNG.sync.read(Buffer.from(autotileFrame.content[1].data,'base64'));
+    const innerIndex=auto.masks.indexOf(9),innerX=innerIndex%8*8,innerY=Math.floor(innerIndex/8)*8;
+    const rgb=(x,y)=>[...autotileImage.data.subarray(((innerY+y)*autotileImage.width+innerX+x)*4,((innerY+y)*autotileImage.width+innerX+x)*4+3)];
+    assert.deepEqual(rgb(0,0),[10,29,47]);
+    assert.deepEqual(rgb(1,0),[10,29,47]);
+    assert.deepEqual(rgb(0,1),[10,29,47]);
+    assert.deepEqual(rgb(1,1),[14,42,69]);
+    const autotileTiles=new Set();
+    for(let tile=0;tile<47;tile++) {
+      const x=tile%8*8,y=Math.floor(tile/8)*8,piece=new PNG({width:8,height:8});
+      PNG.bitblt(autotileImage,piece,x,y,8,8,0,0);
+      autotileTiles.add(piece.data.toString('hex'));
+    }
+    assert(autotileTiles.size>=10);
     const a2=await ok('generate_autotile',{projectId:tilesetId,scheme:'rpgmaker-a2',source:{center:1}});
     assert.deepEqual([a2.width,a2.height],[16,24]);
     const map=await ok('create_tilemap',{tilesetId,width:4,height:4});
+    assert.equal(map.kind,'tilemap');
+    assert.deepEqual([map.game.tilemap.width,map.game.tilemap.height,map.game.tilemap.tileWidth,map.game.tilemap.tileHeight],[4,4,8,8]);
     await ok('paint_tilemap',{projectId:map.projectId,revision:0,cells:[{x:2,y:1,tile:1}]});
     const tiled=await ok('export_tiled',{projectId:map.projectId});
     const tmj=JSON.parse(await fs.readFile(tiled.files.find(file=>file.name.endsWith('.tmj')).url,'utf8'));
     assert.equal(tmj.layers[0].data[6],2);
+    const seam=await ok('create_tileset',{tileWidth:16,tileHeight:16,columns:1,rows:1});
+    const seamlessRows=Array.from({length:16},(_,y)=>y%4===0 ? 'gGgg'.repeat(4) : 'g'.repeat(16));
+    await ok('set_tile',{projectId:seam.projectId,revision:0,tile:0,frame:0,layer:'base',palette:{g:'#00ff00',G:'#008000'},rows:seamlessRows});
+    assert.equal((await ok('check_seamless',{projectId:seam.projectId,tile:0})).seamless,true);
     const ui=await ok('create_from_template',{template:'ui-9slice',size:12});
     await ok('render_nine_slice_preview',{projectId:ui.projectId,width:27,height:19});
     const font=await ok('create_bitmap_font',{glyphWidth:8,glyphHeight:8,charset:'ABC'});
@@ -357,7 +518,9 @@ test('MCP upgrade through HTTP', async t => {
 
   await t.test('Optional AI tools produce ordinary project data with a mocked provider',async()=>{
     delete process.env.ASSETSTUDIO_AI_API_KEY;
-    await fail('generate_sprite_from_text',{prompt:'A sprite'},'INVALID_ARGUMENT');
+    assert.equal((await ok('get_capabilities')).ai,false);
+    const missing=await fail('generate_sprite_from_text',{prompt:'A sprite'},'NOT_CONFIGURED');
+    assert.deepEqual(missing.details.missing,['ASSETSTUDIO_AI_API_KEY']);
     process.env.ASSETSTUDIO_AI_API_KEY='test-image-provider-key';
     const image=new PNG({width:8,height:8});
     image.data.fill(255);

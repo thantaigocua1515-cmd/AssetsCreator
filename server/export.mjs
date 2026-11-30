@@ -15,7 +15,10 @@ const json = value => JSON.stringify(value,null,2);
 const maxArea = 33_554_432;
 
 export async function persistFile(name,data,mime,origin,publish=false) {
-  if (publish && (!origin || !process.env.ASSETSTUDIO_PUBLIC_BLOB_TOKEN)) {
+  if (publish && !process.env.ASSETSTUDIO_PUBLIC_BLOB_TOKEN) {
+    throw new AssetError('NOT_CONFIGURED','Configure a separate public Blob store with ASSETSTUDIO_PUBLIC_BLOB_TOKEN.',{missing:['ASSETSTUDIO_PUBLIC_BLOB_TOKEN']});
+  }
+  if (publish && !origin) {
     throw new AssetError('INVALID_ARGUMENT','Configure a separate public Blob store with ASSETSTUDIO_PUBLIC_BLOB_TOKEN.');
   }
   const url = await saveArtifact(name,data,mime,origin);
@@ -96,7 +99,7 @@ function buildAtlas(entries,args,imageName,frameTags=[],slices=[]) {
       duration:entry.duration,pivot:entry.pivot ?? basePivot };
   });
   const bytes=PNG.sync.write(image);
-  return { bytes, layout:{ width,height,frames,meta:{ app:'AssetStudio',version:'1.1.0',image:imageName,
+  return { bytes, layout:{ width,height,frames,meta:{ app:'AssetStudio',version:'1.2.0',image:imageName,
     size:{w:width,h:height},scale:String(args.scale),frameTags,slices,contentHash:checksum(bytes) } } };
 }
 

@@ -1,6 +1,12 @@
-# AssetStudio MCP 1.1
+# AssetStudio MCP 1.2
 
 The hosted endpoint is `/mcp` over Streamable HTTP. A local client can run `npm run mcp` over stdio. Use `tools/list` for argument and result schemas, `resources/list` for project and export resources, and `prompts/list` for guided workflows.
+
+## Capabilities and tile workflows
+
+Gọi `get_capabilities` để xem phiên bản, trạng thái hosted/AI/public export, định dạng xuất và giới hạn canvas, frame, layer, pixel cùng dung lượng nguồn. Lỗi `NOT_CONFIGURED` cho biết biến môi trường còn thiếu trong `details.missing`; lỗi `UPSTREAM_ERROR` có mã HTTP nguồn trong `details.status`.
+
+`check_seamless` kiểm tra cạnh wrap-around: cặp pixel ở hai phía đường nối hợp lệ nếu bằng nhau hoặc đã xuất hiện như một cặp liền kề cùng hướng bên trong tile. Khi tạo autotile, các cạnh và góc bị thiếu được tổng hợp từ tile center bằng các dải tối; góc trong cũng được tạo tự động nếu không cung cấp. Tilemap có `kind: "tilemap"` và kích thước tile trong `game.tilemap`.
 
 ## Projects and batches
 

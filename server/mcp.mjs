@@ -24,12 +24,13 @@ import { paletteInput } from './drawing.mjs';
 import { registerSurface } from './mcp-surface.mjs';
 
 import { withWorkspace } from './workspace.mjs';
-import { deleteArtifact, listArtifacts } from './artifacts.mjs';
+import { deleteArtifact, downloadSecret, listArtifacts } from './artifacts.mjs';
 
 import { convertToArt, generateSprite, inpaint } from './ai-art.mjs';
 import { synthesize } from './audio.mjs';
 
 const tools = new Map();
+const version='1.2.0';
 const idArg = { projectId:s.projectId.optional() };
 const revArg = { ...idArg, revision:s.revision };
 const clip = { clip:z.boolean().default(false) };
@@ -70,6 +71,16 @@ function register(key,title,description,inputShape,output,run,options={}) {
     outputSchema:{ type:'object',anyOf:[z.toJSONSchema(output,{ io:'input',target:'draft-7' }),z.toJSONSchema(errorSchema,{ io:'input',target:'draft-7',unrepresentable:'any' })].map(({ $schema,...branch })=>branch) },
   } });
 }
+
+register('get_capabilities','Get Capabilities','Read the server version, enabled features, export formats, and resource limits.',
+  {},z.object({
+    version:z.string(),hosted:z.boolean(),ai:z.boolean(),publicExports:z.boolean(),exportFormats:z.array(z.string()),
+    limits:z.object({maxCanvasDimension:z.number(),maxFrames:z.number(),maxLayers:z.number(),pixelBudget:z.number(),sourceBytes:z.number()}),
+  }),()=>({
+    version,hosted,ai:Boolean(process.env.ASSETSTUDIO_AI_API_KEY),
+    publicExports:Boolean(hosted && process.env.ASSETSTUDIO_PUBLIC_BLOB_TOKEN && downloadSecret()),exportFormats,
+    limits:{maxCanvasDimension:s.MAX_DIMENSION,maxFrames:s.MAX_FRAMES,maxLayers:s.MAX_LAYERS,pixelBudget:s.CELLS,sourceBytes:sourceLimit},
+  }),{readOnly:true});
 
 register('list_projects','List Projects','List persistent workspace projects. Use nextCursor to retrieve the next page.',
   { limit:z.number().int().min(1).max(50).default(20),cursor:z.string().min(1).max(500).optional() },
@@ -262,10 +273,10 @@ register('create_tileset','Create Tileset','Create an editable tile grid.',
   {tileWidth:s.dimension,tileHeight:s.dimension,columns:s.dimension,rows:s.dimension,name:s.name.optional(),...clip},
   s.projectSummary,tileset);
 const tile=z.number().int().min(0).max(16_777_215);
-register('check_seamless','Check Seamless Tile','Compare opposite tile edges.',
+register('check_seamless','Check Seamless Tile','Check wrap-around continuity of a tile.',
   {...idArg,tile,frame:s.ref.default(0)},z.object({seamless:z.boolean(),mismatches:z.array(z.object({edge:z.string(),index:z.number()}))}),
   async args=>checkSeamless((await read(args)).project,args),{readOnly:true});
-register('generate_autotile','Generate Autotile','Create a transition tileset from center, cardinal and corner source tiles.',
+register('generate_autotile','Generate Autotile','Create a transition tileset from center, cardinal and corner source tiles. Missing edge and corner tiles are synthesized from the center.',
   {...idArg,name:s.name.optional(),frame:s.ref.default(0),scheme:z.enum(['blob47','wang16','rpgmaker-a2']),
     source:z.object({center:tile,north:tile.optional(),east:tile.optional(),south:tile.optional(),west:tile.optional(),
       northWest:tile.optional(),northEast:tile.optional(),southWest:tile.optional(),southEast:tile.optional(),
@@ -302,11 +313,11 @@ const aiImageShape={
   colors:z.number().int().min(2).max(256).default(32),palette:s.name.optional(),
 };
 const prompt=z.string().trim().min(1).max(4000);
-register('generate_sprite_from_text','Generate Sprite with AI','Generate an editable sprite using the configured image provider.',
+register('generate_sprite_from_text','Generate Sprite with AI','Generate an editable sprite using the configured image provider. Requires ASSETSTUDIO_AI_API_KEY (see get_capabilities).',
   {...aiImageShape,prompt,...clip},s.projectSummary,generateSprite,{openWorld:true});
-register('image_to_pixel_art_ai','Convert Image with AI','Convert an uploaded image into a new editable pixel-art project.',
+register('image_to_pixel_art_ai','Convert Image with AI','Convert an uploaded image into a new editable pixel-art project. Requires ASSETSTUDIO_AI_API_KEY (see get_capabilities).',
   {...aiImageShape,file:z.string().min(1).max(250),prompt:prompt.optional(),...clip},s.projectSummary,convertToArt,{openWorld:true});
-register('inpaint_region','Inpaint with AI','Generate new pixels in a selected region and apply them at the current revision.',
+register('inpaint_region','Inpaint with AI','Generate new pixels in a selected region and apply them at the current revision. Requires ASSETSTUDIO_AI_API_KEY (see get_capabilities).',
   {...revArg,...clip,...s.bounds.shape,frame:s.ref,layer:s.layerRef,prompt},s.mutationResult,inpaint,{openWorld:true,destructive:true});
 register('generate_sfx','Synthesize Sound Effect','Generate a WAV hit, jump, or coin sound.',
   {preset:z.enum(['hit','jump','coin']),duration:z.number().int().min(40).max(1600).default(280),seed:z.number().int().min(0).max(4294967295).default(37),...clip},
@@ -314,9 +325,9 @@ register('generate_sfx','Synthesize Sound Effect','Generate a WAV hit, jump, or 
 
 registerOperations();
 export function createMcp({ origin,scope } = {}) {
-  const server = new Server({ name:'assetstudio',version:'1.1.0' },{
+  const server = new Server({ name:'assetstudio',version },{
     capabilities:{ tools:{},resources:{},prompts:{} },
-    instructions:'Create a project, apply_operations in one revision, render_preview, validate_project, then export_sprite_sheet. Explicit project IDs isolate assets; omitted IDs access the default sprite.',
+    instructions:'Call get_capabilities for the server version, features, and limits. Create a project, apply_operations in one revision, render_preview, validate_project, then export_sprite_sheet. Explicit project IDs isolate assets; omitted IDs access the default sprite.',
   });
   registerSurface(server,origin,fn=>withWorkspace(scope,fn));
   server.setRequestHandler(ListToolsRequestSchema,()=>({ tools:[...tools.values()].map(tool=>tool.definition) }));

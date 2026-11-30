@@ -10,7 +10,7 @@ import { sourceBytes } from './media.mjs';
 
 async function requestImage(route,body,json=false) {
   const key=process.env.ASSETSTUDIO_AI_API_KEY;
-  if (!key) throw new AssetError('INVALID_ARGUMENT','Set ASSETSTUDIO_AI_API_KEY to use optional AI image tools.');
+  if (!key) throw new AssetError('NOT_CONFIGURED','Set ASSETSTUDIO_AI_API_KEY to use optional AI image tools.',{missing:['ASSETSTUDIO_AI_API_KEY']});
   try {
     const response=await fetch('https://api.openai.com/v1/images/'+route,{
       method:'POST',headers:{ Authorization:'Bearer '+key,...(json && {'Content-Type':'application/json'}) },
@@ -63,7 +63,9 @@ export async function generateSprite(args) {
 }
 
 export async function convertToArt(args) {
-  if (!process.env.ASSETSTUDIO_AI_API_KEY) throw new AssetError('INVALID_ARGUMENT','Set ASSETSTUDIO_AI_API_KEY to use optional AI image tools.');
+  if (!process.env.ASSETSTUDIO_AI_API_KEY) {
+    throw new AssetError('NOT_CONFIGURED','Set ASSETSTUDIO_AI_API_KEY to use optional AI image tools.',{missing:['ASSETSTUDIO_AI_API_KEY']});
+  }
   const source=await sourceBytes(args.file);
   let image;
   try {
