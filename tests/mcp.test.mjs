@@ -45,14 +45,14 @@ test('MCP shares revisioned edits between clients and exports the current atlas'
   const frame = await call(agent,'get_frame',{ frame:0, includePixels:true });
   const state = json(frame);
   assert.equal(state.revision,sprite.revision+1);
-  assert(['#124578','#abcdef'].includes(state.pixels.base[26]));
+  assert(['#124578ff','#abcdefff'].includes(state.pixels.base[26]));
   assert.equal(frame.content[1].mimeType,'image/png');
 
   const patterned = json(await call(agent,'draw_pixel_rows',{
     revision:state.revision, frame:0, layer:'base', x:3, y:3, palette:{ a:'#e75d2c' }, rows:[' aa','a..'],
   }));
   const pixels = json(await call(agent,'get_frame',{ frame:0, includePixels:true })).pixels.base;
-  assert.equal(pixels[28],'#e75d2c');
+  assert.equal(pixels[28],'#e75d2cff');
   assert.equal(pixels[36],null);
   const next = json(await call(agent,'add_frame',{ revision:patterned.revision, duplicate:0 }));
   assert.equal(next.frames.length,2);

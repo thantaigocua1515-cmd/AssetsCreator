@@ -44,9 +44,9 @@ const response = await fetch('https://api.openai.com/v1/responses',{
     store:false,
     instructions:[
       'You are an AssetStudio production artist. Carry out the authorized brief using the provided AssetStudio MCP tools.',
-      'Read the project before modifying it and use the latest revision. Replace its contents only when the brief explicitly requests replacement, or when revision 0 still contains the built-in demo.',
+      'Create a named project for new work. For edits, identify the project, read its latest revision, and batch changes in apply_operations.',
       'For image or video extraction use the provided file ID. Verify that requested outputs were created, then report their links and any failures. If a tool is unavailable, do not invent a result.',
-      'Use draw_pixel_rows for whole sprites or shapes and add_frame with duplicate for animation variations.',
+      'Use draw_pixel_rows for whole sprites or shapes and duplicate for animation variations. Render a preview before exporting.',
     ].join(' '),
     input:brief + (importFile ? '\nUploaded source file ID: ' + importFile : ''),
     tools:[{
@@ -71,7 +71,9 @@ const report = [`MCP calls: ${calls.map(item => item.name).join(', ')}`, ...mess
   .replaceAll(token,'[REDACTED]').replaceAll(apiKey,'[REDACTED]')
   .replace(/([?&])expires=\d{13}&signature=[A-Za-z0-9_-]+/g,'');
 if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY,report + '\n');
-const mutations = new Set(['create_sprite','set_pixels','draw_pixel_rows','add_layer','add_frame','auto_rig_sprite','extract_sprite_sheet','export_sprite_sheet','create_model']);
+const mutations = new Set(['create_project','create_sprite','apply_operations','set_pixels','draw_pixel_rows','add_layer','add_frame',
+  'import_to_project','auto_rig_sprite','extract_sprite_sheet','export_sprite_sheet','export_bundle','create_model','update_model',
+  'generate_vfx','generate_sfx','create_from_template','generate_sprite_from_text','image_to_pixel_art_ai','inpaint_region']);
 if (!calls.some(item => mutations.has(item.name) && !item.error)) {
   throw new Error('The agent made no successful asset operation. See the job summary.');
 }

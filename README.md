@@ -50,3 +50,5 @@ Mặc định dữ liệu nằm trong `.assetstudio/`. Đặt cùng một `ASSET
 ## Deploy và chạy agent khi máy cá nhân tắt
 
 Xem [hướng dẫn deploy Vercel và thiết lập GitHub Actions](DEPLOY.md).
+
+Xem [hướng dẫn MCP 1.1](MCP.md) để sử dụng nhiều project, batch, xuất asset cho game engine và cấu hình workspace riêng theo key.

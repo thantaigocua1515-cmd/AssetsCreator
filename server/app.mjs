@@ -4,10 +4,13 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { getProject, changeProject, projectSchema, Conflict } from './store.mjs';
+import { getProject, changeProject, consumeQuota, projectSchema, Conflict } from './store.mjs';
 import { createMcp } from './mcp.mjs';
 import { hosted } from './blob.mjs';
-import { artifactName, getArtifact, isDownloadAuthorized, secureEqual } from './artifacts.mjs';
+import { artifactName, downloadSecret, getArtifact, isDownloadAuthorized, secureEqual } from './artifacts.mjs';
+
+import { AssetError, toolError } from './errors.mjs';
+import { findKey, keyBindings, validScope, withWorkspace } from './workspace.mjs';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -51,7 +54,8 @@ app.post('/api/session', (req,res) => {
 
 function sendProject(req,res,value) {
   res.set('Cache-Control','no-store').vary('Accept-Encoding');
-  const json = JSON.stringify({ ...value, hosted });
+  const { project,revision } = value;
+  const json = JSON.stringify({ project,revision,hosted });
   if (hosted && req.acceptsEncodings('gzip') && json.length > 4096) {
     return res.type('json').set('Content-Encoding','gzip').send(gzipSync(json));
   }
@@ -82,33 +86,55 @@ app.put('/api/project', authorizedWeb, async (req,res,next) => {
   }
 });
 
-function authorizedMcp(req) {
-  const { origin, authorization } = req.headers;
-  const token = mcpSecret();
-  const allowed = process.env.ASSETSTUDIO_MCP_ORIGIN;
-  if (origin) {
-    try {
-      const u = new URL(origin);
-      if (origin !== allowed && !['localhost','127.0.0.1','[::1]'].includes(u.hostname)) return false;
-    } catch { return false; }
-  }
-  if (token) return secureEqual(authorization || '', 'Bearer ' + token);
-  const peer = req.socket.remoteAddress;
-  return !hosted && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(peer) &&
-    /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host ?? '');
+function allowedMcpOrigin(origin,token) {
+  if (!origin) return true;
+  try {
+    const url = new URL(origin);
+    const configured = process.env.ASSETSTUDIO_MCP_ORIGIN;
+    return ['http:','https:'].includes(url.protocol) && url.origin === origin &&
+      (['localhost','127.0.0.1','[::1]'].includes(url.hostname) || (configured ? origin === configured : Boolean(token)));
+  } catch { return false; }
 }
 
 app.all('/mcp', async (req,res,next) => {
-  if (!authorizedMcp(req)) {
-    return res.status(401).set('WWW-Authenticate','Bearer realm="AssetStudio"').json({ error:'MCP access key required.' });
-  }
+  const { origin,authorization } = req.headers;
+  const token = mcpSecret();
+  const bindings=keyBindings();
+  const allowed = allowedMcpOrigin(origin,token || bindings.length);
+  res.vary('Origin').set({
+    'Access-Control-Allow-Headers':'authorization, content-type, mcp-protocol-version, mcp-session-id',
+    'Access-Control-Allow-Methods':'POST, OPTIONS',
+    'Access-Control-Expose-Headers':'WWW-Authenticate, Retry-After',
+  });
+  if (allowed) res.set('Access-Control-Allow-Origin',origin || '*');
+  if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).set('Allow','POST').end();
+  if (!allowed) return res.status(403).json({ error:'MCP origin is not allowed.' });
+  const peer = req.socket.remoteAddress;
+  const local = !hosted && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(peer) &&
+    /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host ?? '');
+  const binding=findKey(authorization,token,bindings) || (!token && !bindings.length && local ? {scope:''} : null);
+  if (!binding) {
+    return res.status(401).set('WWW-Authenticate','Bearer realm="AssetStudio"')
+      .json({ error:authorization ? 'Invalid MCP access key' : 'MCP access key required.' });
+  }
   const host = req.get('host');
   if (hosted && !/^[a-zA-Z0-9.-]+(?::443)?$/.test(host ?? '')) {
     return res.status(400).json({ error:'Invalid deployment hostname.' });
   }
-  const server = createMcp({ origin:hosted ? 'https://' + host : undefined });
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator:undefined, enableJsonResponse:true });
+  if (binding.scope && ['tools/call','resources/read','prompts/get'].includes(req.body?.method)) {
+    try { await withWorkspace(binding.scope,()=>consumeQuota(binding)); }
+    catch(error) {
+      if (!(error instanceof AssetError) || error.code!=='RATE_LIMITED') return next(error);
+      const data=toolError(error);
+      return res.status(429).set('Retry-After',String(error.details.retryAfter)).json({
+        jsonrpc:'2.0',id:req.body.id ?? null,
+        result:{isError:true,structuredContent:data,content:[{type:'text',text:JSON.stringify(data)}]},
+      });
+    }
+  }
+  const server = createMcp({ origin:hosted ? 'https://' + host : undefined,scope:binding.scope });
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator:undefined, enableJsonResponse:req.body?.params?._meta?.progressToken === undefined });
   res.on('close', () => { void server.close(); });
   try {
     await server.connect(transport);
@@ -117,10 +143,11 @@ app.all('/mcp', async (req,res,next) => {
 });
 
 app.get('/api/download', async (req,res) => {
-  const { file, expires, signature } = req.query;
-  if (!hosted || !mcpSecret() || typeof file !== 'string' || !artifactName.test(file)) return res.sendStatus(403);
-  if (!isDownloadAuthorized(file,expires,signature) && !validWebSession(req,webSecret())) return res.sendStatus(403);
-  const result = await getArtifact(file);
+  const { file, expires, signature, scope } = req.query;
+  if (!hosted || !downloadSecret() || typeof file !== 'string' || !artifactName.test(file)) return res.sendStatus(403);
+  if (scope!==undefined && !validScope(scope)) return res.sendStatus(403);
+  if (!isDownloadAuthorized(file,expires,signature,scope) && (scope || !validWebSession(req,webSecret()))) return res.sendStatus(403);
+  const result = await withWorkspace(scope,()=>getArtifact(file));
   if (!result) return res.sendStatus(404);
   res.set({
     'Content-Type':result.blob.contentType || 'application/octet-stream',

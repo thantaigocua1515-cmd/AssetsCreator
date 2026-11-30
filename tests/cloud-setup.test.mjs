@@ -24,7 +24,10 @@ test('hosted editor distinguishes missing settings and accepts Vercel request-co
   });
 
   const { default: handler } = await import('../api/index.js');
-  const server = createServer(handler).listen(0, '127.0.0.1');
+  const server = createServer((req,res)=>{
+    req.headers.host='assetscreator.test';
+    return handler(req,res);
+  }).listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
   mockNetwork.enableNetConnect(`127.0.0.1:${server.address().port}`);
@@ -67,4 +70,57 @@ test('hosted editor distinguishes missing settings and accepts Vercel request-co
   assert.equal(response.status, 200);
   assert.equal((await response.json()).hosted, true);
   mockNetwork.assertNoPendingInterceptors();
+
+  process.env.ASSETSTUDIO_MCP_TOKEN='test-agent-key';
+  const records=new Map();
+  let etag=0;
+  blob.intercept({method:'GET',path:/^\/assetstudio\//}).reply(({path})=>{
+    const key=new URL(path,'https://assetscreator.test').pathname.slice(1);
+    const current=records.get(key);
+    return current ? {statusCode:200,data:current.body,responseOptions:{headers:{
+      etag:current.etag,'content-type':current.contentType,'content-length':String(current.body.length),
+    }}} : {statusCode:404,data:''};
+  }).persist();
+  const provider=mockNetwork.get('https://vercel.com');
+  provider.intercept({method:'PUT',path:/^\/api\/blob\/\?pathname=/}).reply(({path,body,headers})=>{
+    const key=new URL(path,'https://vercel.com').searchParams.get('pathname');
+    const current=records.get(key);
+    const values=new Headers(headers);
+    const match=values.get('x-if-match');
+    if((match && match!==current?.etag) || (current && !match && values.get('x-allow-overwrite')!=='1')) {
+      return {statusCode:412,data:{error:{code:'precondition_failed',message:'revision changed'}}};
+    }
+    const value={body:Buffer.from(body),etag:'"mock-'+(++etag)+'"',contentType:values.get('x-content-type')};
+    records.set(key,value);
+    const url='https://test.private.blob.vercel-storage.com/'+key;
+    return {statusCode:200,data:{url,downloadUrl:url,pathname:key,etag:value.etag,contentType:value.contentType}};
+  }).persist();
+
+  const rpc=async(name,args)=>{
+    const raw=await request('mcp',{
+      method:'POST',headers:{Authorization:'Bearer test-agent-key','Content-Type':'application/json',Accept:'application/json, text/event-stream'},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}}),
+    });
+    assert.equal(raw.status,200);
+    return (await raw.json()).result;
+  };
+  const created=await rpc('create_project',{name:'Hosted project',kind:'sprite',width:8,height:8});
+  assert(!created.isError,JSON.stringify(created.structuredContent));
+  const projectId=created.structuredContent.projectId;
+  const concurrent=await Promise.all(Array.from({length:5},(_,x)=>rpc('set_pixels',{
+    projectId,revision:0,frame:0,layer:'base',pixels:[{x,y:0,color:'#fff'}],
+  })));
+  assert.equal(concurrent.filter(result=>!result.isError).length,1);
+  assert(concurrent.filter(result=>result.isError).every(result=>result.structuredContent.error.code==='REVISION_CONFLICT'));
+  const exported=await rpc('export_sprite_sheet',{projectId});
+  assert(!exported.isError,JSON.stringify(exported.structuredContent));
+  const query=new URL(exported.structuredContent.png).searchParams;
+  const good=await request('download&'+query);
+  assert.equal(good.status,200);
+  assert.equal(Buffer.from(await good.arrayBuffer()).subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  query.set('signature','tampered');
+  assert.equal((await request('download&'+query)).status,403);
+  query.delete('signature');
+  assert.equal((await request('download&'+query)).status,403);
+
 });

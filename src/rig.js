@@ -33,7 +33,7 @@ function rotate(x, y, angle) {
   const cos = Math.cos(angle), sin = Math.sin(angle);
   return [x * cos - y * sin, x * sin + y * cos];
 }
-export function posedBones(bones, angles) {
+export function posedBones(bones, angles, translations = {}) {
   const mapped = new Map();
   function pose(bone) {
     if (mapped.has(bone.id)) return mapped.get(bone.id);
@@ -41,7 +41,9 @@ export function posedBones(bones, angles) {
     const base = parent ? pose(parent) : null;
     const rotation = (base?.rotation ?? 0) + (angles[bone.id] ?? 0) * Math.PI / 180;
     const offset = parent ? rotate(bone.start[0] - parent.start[0], bone.start[1] - parent.start[1], base.rotation) : [0,0];
-    const start = parent ? [base.start[0] + offset[0], base.start[1] + offset[1]] : bone.start;
+    const origin = parent ? [base.start[0] + offset[0], base.start[1] + offset[1]] : bone.start;
+    const delta = rotate(...(translations[bone.id] || [0,0]),base?.rotation ?? 0);
+    const start = [origin[0] + delta[0],origin[1] + delta[1]];
     const vector = rotate(bone.end[0] - bone.start[0], bone.end[1] - bone.start[1], rotation);
     const result = { ...bone, rotation, start, end: [start[0] + vector[0], start[1] + vector[1]] };
     mapped.set(bone.id, result);

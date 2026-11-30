@@ -15,13 +15,13 @@ export function removeCornerColor({ data }, tolerance) {
   }
 }
 
-export function sliceRects({ width, height, data }, method, columns, rows) {
+export function sliceRects({ width, height, data }, method, columns, rows, maxFrames = 128) {
   const full = [{ x:0, y:0, w:width, h:height }];
   if (method === 'single') return full;
   if (method === 'grid') {
     const cols = Math.min(Math.max(1, Math.floor(columns)), width);
     const rowCount = Math.min(Math.max(1, Math.floor(rows)), height);
-    if (cols * rowCount > 128) throw new Error('Reduce the grid to at most 128 frames.');
+    if (cols * rowCount > maxFrames) throw new Error(`Reduce the grid to at most ${maxFrames} frames.`);
     return Array.from({ length: cols * rowCount }, (_, i) => {
       const c = i % cols, r = Math.floor(i / cols);
       const x = Math.floor(c * width / cols), y = Math.floor(r * height / rowCount);
@@ -40,7 +40,7 @@ export function sliceRects({ width, height, data }, method, columns, rows) {
       return false;
     });
     for (const [left,right] of columns) {
-      if (rects.length === 128) throw new Error('Detected more than 128 frames. Try grid slicing.');
+      if (rects.length === maxFrames) throw new Error(`Detected more than ${maxFrames} frames. Try grid slicing.`);
       rects.push({ x:left,y:top,w:right-left,h:bottom-top });
     }
   }

@@ -93,6 +93,7 @@ export function frameCanvas(project, index, base) {
   [...project.layers].reverse().forEach(layer => {
     if (!layer.visible) return;
     ctx.globalAlpha = layer.opacity;
+    ctx.globalCompositeOperation = layer.blend === 'multiply' ? 'multiply' : layer.blend === 'add' ? 'lighter' : 'source-over';
     frame.pixels[layer.id]?.forEach((color, index) => {
       if (color) {
         ctx.fillStyle = color;
@@ -101,6 +102,7 @@ export function frameCanvas(project, index, base) {
     });
   });
   ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
   return canvas;
 }
 
