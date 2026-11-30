@@ -46,12 +46,15 @@ const mutate = async (args,fn,legacy=false) => {
   const value = { projectId:record.projectId,revision:record.revision,changed };
   return legacy && args.projectId === undefined ? { ...summary(record,true),...value } : value;
 };
-const decorate = (data,extra=[]) => {
-  const text=JSON.stringify(data);
+function assertResponseSize(text,extra=[]) {
   if (hosted && Buffer.byteLength(text)+Buffer.byteLength(JSON.stringify(text))+
       extra.reduce((total,item)=>total+(item.data?.length || 0),0)>4_200_000) {
     throw new AssetError('LIMIT_EXCEEDED','Tool result exceeds the hosted response limit. Use a smaller region or preview scale.');
   }
+}
+const decorate = (data,extra=[]) => {
+  const text=JSON.stringify(data);
+  assertResponseSize(text,extra);
   return { structuredContent:data,content:[{ type:'text',text },...extra] };
 };
 
@@ -118,6 +121,7 @@ register('apply_operations','Apply Operations','Execute up to 500 project edits 
     let results;
     const record = await changeProject(args.revision,project => {
       results = batch(project,args.operations.map(op => ({ clip:args.clip,...op })));
+      if (hosted) assertResponseSize(JSON.stringify({projectId:args.projectId || defaultId,revision:args.revision+1,results}));
       return project;
     },args.projectId);
     return { projectId:record.projectId,revision:record.revision,results };
