@@ -28,7 +28,10 @@ Với client hỗ trợ **Streamable HTTP**, đặt URL là `https://<domain-pro
 [mcp_servers.assetstudio]
 url = "https://<domain-production>/mcp"
 bearer_token_env_var = "ASSETSTUDIO_MCP_TOKEN"
+tool_timeout_sec = 300
 ```
+
+Công cụ AI qua Flow có thể mất vài phút, nên hãy tăng timeout của tool phía client lên 300 giây.
 
 Đặt khóa trong secret hoặc biến môi trường của runner. Với OpenAI Responses API, dùng remote MCP tool có `server_url`, header `Authorization` và `require_approval` theo quyền bạn muốn cấp. Runner tại `scripts/run-agent.mjs` là ví dụ hoàn chỉnh.
 
