@@ -145,7 +145,7 @@ async function flowImage(prompt,referenceImage,startedAt) {
   const response=await flowFetch(`${settings.url}/v1/images/generations`,{
     method:'POST',headers:{Authorization:'Bearer '+settings.key,'Content-Type':'application/json'},
     body:JSON.stringify({
-      model:settings.model,prompt:prompt.trimEnd()+' '+FLOW_BACKGROUND_PROMPT,n:1,aspect_ratio:'1:1',
+      model:settings.model,prompt:prompt.replace(', and transparent background.','.').trimEnd()+' '+FLOW_BACKGROUND_PROMPT,n:1,aspect_ratio:'1:1',
       max_credits:settings.maxCredits,wait:true,...(referenceImage && {reference_images:[referenceImage]}),
     }),
   },deadline);
