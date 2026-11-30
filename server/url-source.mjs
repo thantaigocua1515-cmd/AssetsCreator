@@ -27,6 +27,10 @@ export async function fetchSource(location, redirects=0, signal=AbortSignal.time
   return new Promise((resolve,reject) => {
     const req = request(url,{
       signal,
+      headers:{
+        'User-Agent':'AssetStudio/1.2 (+https://assetscreator.vercel.app)',
+        'Accept':'image/*,video/*;q=0.9,*/*;q=0.5',
+      },
       lookup:(_host,options,callback)=>options.all ? callback(null,[address]) : callback(null,address.address,address.family),
     },res=>{
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
@@ -39,7 +43,7 @@ export async function fetchSource(location, redirects=0, signal=AbortSignal.time
       }
       if (res.statusCode !== 200) {
         res.destroy();
-        reject(new AssetError('INVALID_FILE','The source did not return a downloadable file.',{ status:res.statusCode }));
+        reject(new AssetError('UPSTREAM_ERROR','The source did not return a downloadable file.',{ status:res.statusCode }));
         return;
       }
       if (Number(res.headers['content-length']) > sourceLimit) {
