@@ -20,7 +20,7 @@ Mở ứng dụng ở cổng 3000. Dùng `npm run build` và `npm start` để c
 - **Rigging** cho phép vẽ, kéo và nối xương 2D theo quan hệ cha–con hoặc tạo xương từ mẫu thân và mẫu người. Xoay xương, lưu và phát keyframe, xuất rig JSON hoặc bake PNG. Mẫu tự động dựa trên vùng ảnh có nội dung và có thể cần chỉnh khớp.
 - **3D Model** ghép các khối, di chuyển, xoay, đổi tỷ lệ và chỉnh màu vật liệu. Nhập GLB độc lập hoặc OBJ. Với mesh đơn có thể thiết lập khớp thủ công hoặc tự gắn xương rồi tạo dáng. GLB mang theo mesh, vật liệu và skeleton. OBJ chứa hình học.
 
-Pixel Studio giữ tối đa 128 × 128 pixel mỗi frame, 128 frame, 24 layer và 2 triệu ô pixel trên mỗi dự án. Pixel project tự lưu trên máy chủ. Rig 2D và scene 3D dùng lưu trữ của trình duyệt. Nút Export tải file trực tiếp.
+Pixel Studio trên web hỗ trợ canvas tối đa 1024 × 1024 pixel, 128 frame, 24 layer và tổng ngân sách 8,388,608 ô pixel trên mỗi dự án (gộp qua các frame và layer); MCP hỗ trợ kích thước đến 2048 × 2048 pixel. Pixel project tự lưu trên máy chủ. Rig 2D và scene 3D dùng lưu trữ của trình duyệt. Nút Export tải file trực tiếp.
 
 ## MCP
 

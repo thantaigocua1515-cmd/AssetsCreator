@@ -4,9 +4,15 @@ export const PALETTE = [
   '#46304d', '#713e72', '#ac4a82', '#e47b9c', '#55314b', '#853f35', '#a85b37', '#d57d47',
   '#253b40', '#315f5a', '#458969', '#77b872', '#2c4560', '#386d8c', '#579ac2', '#88c9e1',
 ];
+export const EDITOR_MAX_DIMENSION = 1024;
+// Mirrors CELLS in server/schema.mjs.
+export const MAX_CELLS = 8_388_608;
 export const DEFAULT_COLOR = '#ff9d2e';
 export const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const blank = (width, height) => Array(width * height).fill(null);
+export const projectCells = project => project.width * project.height * project.layers.length * project.frames.length;
+const colorCache = new Map();
+let rasterCanvas, rasterContext, rasterImage;
 
 export async function sendJson(url,method,value) {
   const headers = { 'Content-Type':'application/json' };
@@ -83,23 +89,62 @@ export function sampleProject() {
   ] };
 }
 
+function rgbaForColor(color) {
+  const value = String(color).trim().toLowerCase();
+  if (colorCache.has(value)) return colorCache.get(value);
+  let rgba = null;
+  if (/^#[0-9a-f]{3}$/.test(value)) {
+    rgba = [...value.slice(1)].map(channel => parseInt(channel + channel,16));
+    rgba.push(255);
+  } else if (/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/.test(value)) {
+    rgba = [1,3,5].map(offset => parseInt(value.slice(offset,offset+2),16));
+    rgba.push(value.length === 9 ? parseInt(value.slice(7,9),16) : 255);
+  }
+  colorCache.set(value,rgba);
+  return rgba;
+}
+
 export function frameCanvas(project, index, base) {
   const canvas = base || document.createElement('canvas');
   canvas.width = project.width;
   canvas.height = project.height;
   const ctx = canvas.getContext('2d');
   const frame = project.frames[index];
-  if (!frame) return canvas;
+  if (!frame) {
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    return canvas;
+  }
+  if (!rasterCanvas) {
+    rasterCanvas = document.createElement('canvas');
+    rasterContext = rasterCanvas.getContext('2d');
+  }
+  if (rasterCanvas.width !== project.width || rasterCanvas.height !== project.height) {
+    rasterCanvas.width = project.width;
+    rasterCanvas.height = project.height;
+    rasterImage = rasterContext.createImageData(project.width,project.height);
+  }
+  const data = rasterImage.data;
   [...project.layers].reverse().forEach(layer => {
     if (!layer.visible) return;
+    const raster = frame.pixels[layer.id];
+    if (!raster) return;
+    data.fill(0);
+    for (let i=0;i<raster.length;i++) {
+      const color = raster[i];
+      if (!color) continue;
+      const rgba = rgbaForColor(color);
+      if (!rgba) continue;
+      const offset = i * 4;
+      data[offset] = rgba[0];
+      data[offset+1] = rgba[1];
+      data[offset+2] = rgba[2];
+      data[offset+3] = rgba[3];
+    }
+    rasterContext.putImageData(rasterImage,0,0);
     ctx.globalAlpha = layer.opacity;
     ctx.globalCompositeOperation = layer.blend === 'multiply' ? 'multiply' : layer.blend === 'add' ? 'lighter' : 'source-over';
-    frame.pixels[layer.id]?.forEach((color, index) => {
-      if (color) {
-        ctx.fillStyle = color;
-        ctx.fillRect(index % project.width, Math.floor(index / project.width), 1, 1);
-      }
-    });
+    ctx.drawImage(rasterCanvas,0,0);
   });
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
