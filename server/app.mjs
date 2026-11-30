@@ -31,7 +31,7 @@ function authorizedWeb(req,res,next) {
   const secret = webSecret();
   if (!secret) {
     if (!hosted) return next();
-    return res.status(503).json({ error:'Set ASSETSTUDIO_MCP_TOKEN on Vercel before opening the editor.' });
+    return res.status(503).json({ error:'Set ASSETSTUDIO_WEB_TOKEN or ASSETSTUDIO_MCP_TOKEN in the Vercel Production environment, then redeploy.' });
   }
   if (validWebSession(req,secret)) return next();
   res.status(401).json({ error:'Sign in to open the shared workspace.' });

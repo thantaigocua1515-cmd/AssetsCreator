@@ -148,7 +148,7 @@ function App() {
         <label>Workspace access key<input type="password" required autoFocus autoComplete="current-password" value={accessKey} onChange={e => setAccessKey(e.target.value)} /></label>
         {loginError && <p role="alert">{loginError}</p>}
         <button className="primary-btn" disabled={signingIn}>Sign in</button>
-      </form> : <p>Set the workspace key and connect a private Vercel Blob store, then redeploy.</p>}
+      </form> : <p>{store.setupProblem || 'Check the Production workspace key and private Vercel Blob connection, then redeploy.'}</p>}
     </Modal>}
   </div>;
 }

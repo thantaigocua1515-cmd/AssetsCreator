@@ -5,6 +5,7 @@ export function useProject(notify) {
   const [project, setProject] = useState(sampleProject);
   const [history, setHistory] = useState({ undo: [], redo: [] });
   const [status, setStatus] = useState('Connecting');
+  const [setupProblem, setSetupProblem] = useState(null);
   const state = useRef({ project, rev: null, dirty: false, busy: false });
   const update = useCallback((value, previous) => {
     if (value.width * value.height * value.frames.length * value.layers.length > 2_000_000) {
@@ -84,6 +85,9 @@ export function useProject(notify) {
             return;
           }
           if (response.status === 503) {
+            current.hosted = true;
+            const details = await response.json().catch(() => null);
+            setSetupProblem(typeof details?.error === 'string' ? details.error : null);
             setStatus('Cloud setup required');
             return;
           }
@@ -127,5 +131,5 @@ export function useProject(notify) {
     }
     setStatus('Connecting');
   }
-  return { project, commit, update, restore, history, status, resolveConflict, signIn, hosted:state.current.hosted };
+  return { project, commit, update, restore, history, status, setupProblem, resolveConflict, signIn, hosted:state.current.hosted };
 }
