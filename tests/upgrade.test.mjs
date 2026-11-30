@@ -120,6 +120,29 @@ test('MCP upgrade through HTTP', async t => {
     assert.equal((await ok('diff_frames',{projectId:A,a:0,b:1})).changedPixels,0);
   });
 
+  await t.test('Aseprite hash uses unique named frame keys',async()=>{
+    const project=await newProject('Named Frames',8,8);
+    const painted=await ok('set_pixels',{projectId:project.projectId,revision:0,frame:0,layer:'base',pixels:[{x:1,y:1,color:'#fff'}]});
+    const named=await ok('update_frame',{projectId:project.projectId,revision:painted.revision,frame:0,name:'idle'});
+    const first=await ok('add_frame',{projectId:project.projectId,revision:named.revision,duplicate:0,name:'run'});
+    const second=await ok('add_frame',{projectId:project.projectId,revision:first.revision,duplicate:0,name:'run'});
+    const third=await ok('add_frame',{projectId:project.projectId,revision:second.revision,duplicate:0,name:'attack'});
+    const idle=await ok('set_tag',{projectId:project.projectId,revision:third.revision,name:'idle',from:0,to:0,loop:'forward'});
+    const run=await ok('set_tag',{projectId:project.projectId,revision:idle.revision,name:'run',from:1,to:2,loop:'forward'});
+    const attack=await ok('set_tag',{projectId:project.projectId,revision:run.revision,name:'attack',from:3,to:3,loop:'once'});
+    const exported=await ok('export_sprite_sheet',{projectId:project.projectId,format:'aseprite-hash'});
+    const metadata=JSON.parse(await fs.readFile(exported.json,'utf8'));
+    const names=Object.keys(metadata.frames);
+    assert.equal(names.length,(await ok('get_project',{projectId:project.projectId})).frames.length);
+    assert.deepEqual(names,exported.layout.frames.map(frame=>frame.name));
+    assert(names.every(name=>!/^\d+$/.test(name)));
+    assert.equal(new Set(names).size,names.length);
+    assert.deepEqual(metadata.meta.frameTags.map(({name,from,to})=>[name,from,to]),[
+      ['idle',0,0],['run',1,2],['attack',3,3],
+    ]);
+    await ok('delete_project',{projectId:project.projectId,revision:attack.revision,confirmName:'Named Frames'});
+  });
+
   await t.test('Project pagination and large canvas', async () => {
     const large = await newProject('Large',2048,2048);
     const resized = await ok('resize_canvas',{projectId:large.projectId,revision:0,width:128,height:96,anchor:'center',mode:'crop'});
@@ -170,7 +193,7 @@ test('MCP upgrade through HTTP', async t => {
     const fullImage = PNG.sync.read(await fs.readFile(full.png));
     const engine = JSON.parse(await fs.readFile(trimmed.json,'utf8'));
     assert.deepEqual(engine.meta.frameTags.map(tag=>tag.name),['idle','run']);
-    assert.equal(engine.frames['0'].name,'frame-0');
+    assert.equal(engine.frames['frame-0'].name,'frame-0');
     for (const [i,frame] of trimmed.layout.frames.entries()) {
       const rebuilt = new PNG({width:frame.sourceSize.w,height:frame.sourceSize.h});
       const original = new PNG({width:frame.sourceSize.w,height:frame.sourceSize.h});

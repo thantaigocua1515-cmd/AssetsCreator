@@ -111,8 +111,17 @@ export async function writeAtlas(entries,base,columns,padding,origin) {
 function atlasMetadata(layout,format) {
   const {frames,meta}=layout;
   if (!format) return layout;
-  // Phaser's createFromAseprite resolves animation frames using ordinal texture keys.
-  const hash=Object.fromEntries(frames.map((item,i)=>[format==='aseprite-hash' ? String(i) : item.name,item]));
+  const names=new Set();
+  const hash=Object.fromEntries(frames.map((item,i)=>{
+    let name=item.name;
+    if (format==='aseprite-hash' && names.has(name)) {
+      name=`${item.name}-${i}`;
+      let suffix=1;
+      while (names.has(name)) name=`${item.name}-${i}-${suffix++}`;
+    }
+    names.add(name);
+    return [name,item];
+  }));
   if (format==='aseprite-array') return { frames:frames.map((item,i)=>({...item,filename:String(i)})),meta };
   if (format==='phaser3') return { textures:[{ image:meta.image,format:'RGBA8888',size:meta.size,scale:Number(meta.scale),
     frames:frames.map(item=>({...item,filename:item.name})) }],meta };
