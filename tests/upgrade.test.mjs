@@ -634,6 +634,10 @@ test('MCP upgrade through HTTP', async t => {
       process.env.ASSETSTUDIO_AI_PROVIDER='flow';
       const missing=await fail('generate_sprite_from_text',{prompt:'Missing URL'},'NOT_CONFIGURED');
       assert(missing.details.missing.includes('ASSETSTUDIO_FLOW_API_URL'));
+      process.env.ASSETSTUDIO_FLOW_API_URL='http://flow.example';
+      const insecure=await fail('generate_sprite_from_text',{prompt:'Insecure URL'},'NOT_CONFIGURED');
+      assert(insecure.details.missing.includes('ASSETSTUDIO_FLOW_API_URL'));
+      assert.match(insecure.message,/HTTPS is required/);
     } finally {
       globalThis.fetch=original;
       restoreAIEnvironment(saved);

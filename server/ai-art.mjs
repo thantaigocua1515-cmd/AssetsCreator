@@ -17,12 +17,18 @@ const FLOW_BACKGROUND_PROMPT='Center the subject on a perfectly flat solid pure 
 const artPrompt='Produce clean pixel art with readable silhouettes, distinct color clusters, and transparent background. ';
 
 const flowUrl=()=>String(process.env.ASSETSTUDIO_FLOW_API_URL || '').trim().replace(/\/+$/,'');
+function validFlowUrl() {
+  try {
+    const {protocol,hostname}=new URL(flowUrl());
+    return protocol==='https:' || (protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(hostname));
+  } catch { return false; }
+}
 
 export function aiConfig() {
   const requested=process.env.ASSETSTUDIO_AI_PROVIDER;
   const provider=requested==='flow' || (!requested && process.env.ASSETSTUDIO_FLOW_API_KEY) ? 'flow' : 'openai';
   const missing=provider==='flow'
-    ? [...(!flowUrl() ? ['ASSETSTUDIO_FLOW_API_URL'] : []),
+    ? [...(!validFlowUrl() ? ['ASSETSTUDIO_FLOW_API_URL'] : []),
       ...(!process.env.ASSETSTUDIO_FLOW_API_KEY?.trim() ? ['ASSETSTUDIO_FLOW_API_KEY'] : [])]
     : (process.env.ASSETSTUDIO_AI_API_KEY ? [] : ['ASSETSTUDIO_AI_API_KEY']);
   return {provider,missing};
@@ -32,7 +38,7 @@ function requireAI() {
   const config=aiConfig();
   if (config.missing.length) {
     const message=config.provider==='flow'
-      ? 'Set ASSETSTUDIO_FLOW_API_URL and ASSETSTUDIO_FLOW_API_KEY to use optional AI image tools.'
+      ? 'Set ASSETSTUDIO_FLOW_API_URL and ASSETSTUDIO_FLOW_API_KEY to use optional AI image tools; HTTPS is required except for localhost.'
       : 'Set ASSETSTUDIO_AI_API_KEY to use optional AI image tools.';
     throw new AssetError('NOT_CONFIGURED',message,{missing:config.missing});
   }
