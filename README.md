@@ -45,6 +45,8 @@ Agent có thể kết nối qua **stdio** hoặc **Streamable HTTP** để thao 
 - `get_import_directory` trả thư mục để đặt ảnh PNG hoặc video. `extract_sprite_sheet` cắt ảnh hoặc lấy mẫu video rồi ghi PNG và atlas JSON. Tác vụ video qua MCP cần `ffmpeg` trên máy chạy agent.
 - `create_model` ghép các khối 3D có màu, vị trí, góc xoay và tỷ lệ. Mỗi khối có thể tự gắn xương. File GLB trả về có thể nhập vào 3D Model.
 
+Tạo ảnh AI dùng OpenAI mặc định (`ASSETSTUDIO_AI_API_KEY`) hoặc chọn `ASSETSTUDIO_AI_PROVIDER=openai|flow`; Flow cần `ASSETSTUDIO_FLOW_API_URL` và `ASSETSTUDIO_FLOW_API_KEY`. Nếu không đặt provider, Flow được chọn khi Flow API key tồn tại. Cấu hình Flow tùy chọn: `ASSETSTUDIO_FLOW_MODEL` (`nano-banana-2.1`), `ASSETSTUDIO_FLOW_MAX_CREDITS` (`0`), `ASSETSTUDIO_FLOW_TIMEOUT_MS` (`240000`) và `ASSETSTUDIO_FLOW_POLL_MS` (`2000`).
+
 Mặc định dữ liệu nằm trong `.assetstudio/`. Đặt cùng một `ASSETSTUDIO_DATA_DIR` cho web server và MCP stdio nếu muốn lưu ở vị trí khác. `npm test` kiểm tra hai client MCP cập nhật đồng thời và xuất atlas từ dự án đã lưu.
 
 ## Deploy và chạy agent khi máy cá nhân tắt

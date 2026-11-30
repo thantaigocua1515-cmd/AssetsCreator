@@ -26,7 +26,7 @@ import { registerSurface } from './mcp-surface.mjs';
 import { withWorkspace } from './workspace.mjs';
 import { deleteArtifact, downloadSecret, listArtifacts } from './artifacts.mjs';
 
-import { convertToArt, generateSprite, inpaint } from './ai-art.mjs';
+import { aiConfig, convertToArt, generateSprite, inpaint } from './ai-art.mjs';
 import { synthesize } from './audio.mjs';
 
 const tools = new Map();
@@ -74,13 +74,16 @@ function register(key,title,description,inputShape,output,run,options={}) {
 
 register('get_capabilities','Get Capabilities','Read the server version, enabled features, export formats, and resource limits.',
   {},z.object({
-    version:z.string(),hosted:z.boolean(),ai:z.boolean(),publicExports:z.boolean(),exportFormats:z.array(z.string()),
+    version:z.string(),hosted:z.boolean(),ai:z.boolean(),aiProvider:z.enum(['openai','flow']),publicExports:z.boolean(),exportFormats:z.array(z.string()),
     limits:z.object({maxCanvasDimension:z.number(),maxFrames:z.number(),maxLayers:z.number(),pixelBudget:z.number(),sourceBytes:z.number()}),
-  }),()=>({
-    version,hosted,ai:Boolean(process.env.ASSETSTUDIO_AI_API_KEY),
-    publicExports:Boolean(hosted && process.env.ASSETSTUDIO_PUBLIC_BLOB_TOKEN && downloadSecret()),exportFormats,
-    limits:{maxCanvasDimension:s.MAX_DIMENSION,maxFrames:s.MAX_FRAMES,maxLayers:s.MAX_LAYERS,pixelBudget:s.CELLS,sourceBytes:sourceLimit},
-  }),{readOnly:true});
+  }),() => {
+    const config=aiConfig();
+    return {
+      version,hosted,ai:config.missing.length===0,aiProvider:config.provider,
+      publicExports:Boolean(hosted && process.env.ASSETSTUDIO_PUBLIC_BLOB_TOKEN && downloadSecret()),exportFormats,
+      limits:{maxCanvasDimension:s.MAX_DIMENSION,maxFrames:s.MAX_FRAMES,maxLayers:s.MAX_LAYERS,pixelBudget:s.CELLS,sourceBytes:sourceLimit},
+    };
+  },{readOnly:true});
 
 register('list_projects','List Projects','List persistent workspace projects. Use nextCursor to retrieve the next page.',
   { limit:z.number().int().min(1).max(50).default(20),cursor:z.string().min(1).max(500).optional() },
@@ -313,11 +316,11 @@ const aiImageShape={
   colors:z.number().int().min(2).max(256).default(32),palette:s.name.optional(),
 };
 const prompt=z.string().trim().min(1).max(4000);
-register('generate_sprite_from_text','Generate Sprite with AI','Generate an editable sprite using the configured image provider. Requires ASSETSTUDIO_AI_API_KEY (see get_capabilities).',
+register('generate_sprite_from_text','Generate Sprite with AI','Generate an editable sprite using the configured image provider. Requires a configured AI provider (see get_capabilities).',
   {...aiImageShape,prompt,...clip},s.projectSummary,generateSprite,{openWorld:true});
-register('image_to_pixel_art_ai','Convert Image with AI','Convert an uploaded image into a new editable pixel-art project. Requires ASSETSTUDIO_AI_API_KEY (see get_capabilities).',
+register('image_to_pixel_art_ai','Convert Image with AI','Convert an uploaded image into a new editable pixel-art project. Requires a configured AI provider (see get_capabilities).',
   {...aiImageShape,file:z.string().min(1).max(250),prompt:prompt.optional(),...clip},s.projectSummary,convertToArt,{openWorld:true});
-register('inpaint_region','Inpaint with AI','Generate new pixels in a selected region and apply them at the current revision. Requires ASSETSTUDIO_AI_API_KEY (see get_capabilities).',
+register('inpaint_region','Inpaint with AI','Generate new pixels in a selected region and apply them at the current revision. Requires a configured AI provider (see get_capabilities).',
   {...revArg,...clip,...s.bounds.shape,frame:s.ref,layer:s.layerRef,prompt},s.mutationResult,inpaint,{openWorld:true,destructive:true});
 register('generate_sfx','Synthesize Sound Effect','Generate a WAV hit, jump, or coin sound.',
   {preset:z.enum(['hit','jump','coin']),duration:z.number().int().min(40).max(1600).default(280),seed:z.number().int().min(0).max(4294967295).default(37),...clip},

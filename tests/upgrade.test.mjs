@@ -16,6 +16,18 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { posedBones, segmentDistance } from '../src/rig.js';
 
+const aiEnvironmentNames=[
+  'ASSETSTUDIO_AI_PROVIDER','ASSETSTUDIO_AI_API_KEY','ASSETSTUDIO_FLOW_API_URL','ASSETSTUDIO_FLOW_API_KEY',
+  'ASSETSTUDIO_FLOW_MODEL','ASSETSTUDIO_FLOW_MAX_CREDITS','ASSETSTUDIO_FLOW_TIMEOUT_MS','ASSETSTUDIO_FLOW_POLL_MS',
+];
+const saveAIEnvironment=()=>new Map(aiEnvironmentNames.map(name=>[name,process.env[name]]));
+function restoreAIEnvironment(saved) {
+  for (const [name,value] of saved) {
+    if (value===undefined) delete process.env[name];
+    else process.env[name]=value;
+  }
+}
+
 test('MCP upgrade through HTTP', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'assetstudio-upgrade-'));
   process.env.ASSETSTUDIO_DATA_DIR = dir;
@@ -517,25 +529,134 @@ test('MCP upgrade through HTTP', async t => {
   });
 
   await t.test('Optional AI tools produce ordinary project data with a mocked provider',async()=>{
-    delete process.env.ASSETSTUDIO_AI_API_KEY;
-    assert.equal((await ok('get_capabilities')).ai,false);
-    const missing=await fail('generate_sprite_from_text',{prompt:'A sprite'},'NOT_CONFIGURED');
-    assert.deepEqual(missing.details.missing,['ASSETSTUDIO_AI_API_KEY']);
-    process.env.ASSETSTUDIO_AI_API_KEY='test-image-provider-key';
-    const image=new PNG({width:8,height:8});
-    image.data.fill(255);
-    const base64=PNG.sync.write(image).toString('base64');
-    const original=globalThis.fetch;
-    globalThis.fetch=(url,options)=>new URL(url).hostname==='api.openai.com'
-      ? Promise.resolve(Response.json({data:[{b64_json:base64}]})) : original(url,options);
+    const saved=saveAIEnvironment(),original=globalThis.fetch;
     try {
+      for (const name of aiEnvironmentNames) delete process.env[name];
+      process.env.ASSETSTUDIO_AI_PROVIDER='openai';
+      assert.equal((await ok('get_capabilities')).ai,false);
+      const missing=await fail('generate_sprite_from_text',{prompt:'A sprite'},'NOT_CONFIGURED');
+      assert.deepEqual(missing.details.missing,['ASSETSTUDIO_AI_API_KEY']);
+      process.env.ASSETSTUDIO_AI_API_KEY='test-image-provider-key';
+      const image=new PNG({width:8,height:8});
+      image.data.fill(255);
+      const base64=PNG.sync.write(image).toString('base64');
+      globalThis.fetch=(url,options)=>new URL(url).hostname==='api.openai.com'
+        ? Promise.resolve(Response.json({data:[{b64_json:base64}]})) : original(url,options);
       const generated=await ok('generate_sprite_from_text',{prompt:'White sprite',width:8,height:8});
       assert.equal(generated.frames.length,1);
       const edited=await ok('inpaint_region',{projectId:B,revision:0,frame:0,layer:'base',x:0,y:0,w:1,h:1,prompt:'White dot'});
       assert.equal(edited.revision,1);
       const region=await ok('get_region',{projectId:B,frame:0,layer:'base',x:0,y:0,w:2,h:2});
       assert.deepEqual(region.rows,['a.','..']);
-    } finally {globalThis.fetch=original;delete process.env.ASSETSTUDIO_AI_API_KEY;}
+    } finally {
+      globalThis.fetch=original;
+      restoreAIEnvironment(saved);
+    }
+  });
+
+  await t.test('Flow AI provider jobs, image keying and references',async()=>{
+    const saved=saveAIEnvironment(),original=globalThis.fetch;
+    try {
+      for (const name of aiEnvironmentNames) delete process.env[name];
+      process.env.ASSETSTUDIO_FLOW_API_URL='https://flow.test';
+      process.env.ASSETSTUDIO_FLOW_API_KEY='k';
+      process.env.ASSETSTUDIO_FLOW_POLL_MS='1';
+      const capabilities=await ok('get_capabilities');
+      assert.equal(capabilities.ai,true);
+      assert.equal(capabilities.aiProvider,'flow');
+
+      const image=new PNG({width:16,height:16});
+      for (let y=0;y<16;y++) for (let x=0;x<16;x++) {
+        const offset=(y*16+x)*4;
+        image.data.set(x>=4 && x<12 && y>=4 && y<12 ? [255,255,255,255] : [255,0,255,255],offset);
+      }
+      const imageBytes=PNG.sync.write(image),requests=[],bodies=[];
+      const greenImage=new PNG({width:16,height:16});
+      for (let y=0;y<16;y++) for (let x=0;x<16;x++) {
+        const offset=(y*16+x)*4;
+        greenImage.data.set(x>=4 && x<12 && y>=4 && y<12 ? [255,255,255,255] : [0,255,0,255],offset);
+      }
+      const greenImageBytes=PNG.sync.write(greenImage);
+      let generatedJobs=0;
+      const pollCounts=new Map();
+      globalThis.fetch=async(url,options={})=>{
+        const target=String(url),authorization=new Headers(options.headers).get('authorization');
+        requests.push({url:target,authorization});
+        if (target==='https://flow.test/v1/images/generations') {
+          bodies.push(JSON.parse(options.body));
+          const id=`job${++generatedJobs}`;
+          return Response.json({id,status:'queued'},{status:202});
+        }
+        const job=target.match(/^https:\/\/flow\.test\/v1\/jobs\/(job\d+)$/)?.[1];
+        if (job) {
+          if (job==='job3') return Response.json({id:job,status:'failed',error:'Mock Flow failure'});
+          const count=(pollCounts.get(job) || 0)+1;
+          pollCounts.set(job,count);
+          if (count===1) return Response.json({id:job,status:'running'});
+          return Response.json({id:job,status:'succeeded',outputs:[{url:`https://flow.test/v1/jobs/${job}/content?index=0`}]});
+        }
+        const contentJob=target.match(/^https:\/\/flow\.test\/v1\/jobs\/(job\d+)\/content\?index=0$/)?.[1];
+        if (contentJob) {
+          return new Response(contentJob==='job4' ? greenImageBytes : imageBytes,{headers:{'content-type':'image/png'}});
+        }
+        if (!target.startsWith('https://flow.test/')) return original(url,options);
+        throw new Error('Unexpected Flow provider request');
+      };
+
+      const generated=await ok('generate_sprite_from_text',{prompt:'White sprite',width:8,height:8});
+      const generatedFrame=await call('get_frame',{projectId:generated.projectId,frame:0,scale:1});
+      const generatedImage=PNG.sync.read(Buffer.from(generatedFrame.content[1].data,'base64'));
+      assert.equal(generatedImage.data[3],0);
+      assert.deepEqual([...generatedImage.data.subarray((4*8+4)*4,(4*8+4)*4+4)],[255,255,255,255]);
+
+      const project=await newProject('Flow Inpaint',8,8);
+      const painted=await ok('set_pixels',{projectId:project.projectId,revision:0,frame:0,layer:'base',pixels:[{x:7,y:7,color:'#00ff00'}]});
+      const beforeFrame=await call('get_frame',{projectId:project.projectId,frame:0,scale:1});
+      const before=PNG.sync.read(Buffer.from(beforeFrame.content[1].data,'base64'));
+      const edited=await ok('inpaint_region',{projectId:project.projectId,revision:painted.revision,frame:0,layer:'base',x:1,y:1,w:2,h:2,prompt:'White center'});
+      const afterFrame=await call('get_frame',{projectId:project.projectId,frame:0,scale:1});
+      const after=PNG.sync.read(Buffer.from(afterFrame.content[1].data,'base64'));
+      for (let y=0;y<8;y++) for (let x=0;x<8;x++) {
+        if (x>=1 && x<3 && y>=1 && y<3) continue;
+        const offset=(y*8+x)*4;
+        assert.deepEqual(after.data.subarray(offset,offset+4),before.data.subarray(offset,offset+4));
+      }
+
+      const failed=await fail('generate_sprite_from_text',{prompt:'Fail this job'},'UPSTREAM_ERROR');
+      assert.equal(failed.message,'Mock Flow failure');
+      const greenEdit=await ok('inpaint_region',{projectId:project.projectId,revision:edited.revision,frame:0,layer:'base',x:0,y:0,w:1,h:1,prompt:'Preserve the green border'});
+      assert.equal(greenEdit.revision,edited.revision+1);
+      const greenFrame=await call('get_frame',{projectId:project.projectId,frame:0,scale:1});
+      const greenPixels=PNG.sync.read(Buffer.from(greenFrame.content[1].data,'base64'));
+      assert.equal(greenPixels.data[3],255);
+      const greenRegion=await ok('get_region',{projectId:project.projectId,frame:0,layer:'base',x:0,y:0,w:1,h:1});
+      assert.notEqual(greenRegion.rows[0],'.');
+      assert.equal(bodies.length,4);
+      for (const body of bodies) {
+        assert.equal(body.aspect_ratio,'1:1');
+        assert.equal(body.max_credits,0);
+        assert.equal(body.model,'nano-banana-2.1');
+        assert.equal(body.n,1);
+        assert.equal(body.wait,false);
+        assert(body.prompt.includes('Center the subject on a perfectly flat solid pure magenta (#FF00FF) background'));
+      }
+      assert(bodies[1].reference_images[0].startsWith('data:image/'));
+      const flowRequests=requests.filter(request=>request.url.startsWith('https://flow.test/'));
+      assert(flowRequests.length>0);
+      assert(flowRequests.every(request=>request.authorization==='Bearer k'));
+
+      delete process.env.ASSETSTUDIO_FLOW_API_URL;
+      process.env.ASSETSTUDIO_AI_PROVIDER='flow';
+      const missing=await fail('generate_sprite_from_text',{prompt:'Missing URL'},'NOT_CONFIGURED');
+      assert(missing.details.missing.includes('ASSETSTUDIO_FLOW_API_URL'));
+      process.env.ASSETSTUDIO_FLOW_API_URL='http://flow.example';
+      const insecure=await fail('generate_sprite_from_text',{prompt:'Insecure URL'},'NOT_CONFIGURED');
+      assert(insecure.details.missing.includes('ASSETSTUDIO_FLOW_API_URL'));
+      assert.match(insecure.message,/HTTPS is required/);
+    } finally {
+      globalThis.fetch=original;
+      restoreAIEnvironment(saved);
+    }
   });
 
 });
