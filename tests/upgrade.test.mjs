@@ -637,6 +637,7 @@ test('MCP upgrade through HTTP', async t => {
         assert.equal(body.max_credits,0);
         assert.equal(body.model,'nano-banana-2.1');
         assert.equal(body.n,1);
+        assert.equal(body.wait,false);
         assert(body.prompt.includes('Center the subject on a perfectly flat solid pure magenta (#FF00FF) background'));
       }
       assert(bodies[1].reference_images[0].startsWith('data:image/'));

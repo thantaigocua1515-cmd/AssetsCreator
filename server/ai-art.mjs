@@ -152,7 +152,7 @@ async function flowImage(prompt,referenceImage,startedAt) {
     method:'POST',headers:{Authorization:'Bearer '+settings.key,'Content-Type':'application/json'},
     body:JSON.stringify({
       model:settings.model,prompt:prompt.replace(', and transparent background.','.').trimEnd()+' '+FLOW_BACKGROUND_PROMPT,n:1,aspect_ratio:'1:1',
-      max_credits:settings.maxCredits,wait:true,...(referenceImage && {reference_images:[referenceImage]}),
+      max_credits:settings.maxCredits,wait:false,...(referenceImage && {reference_images:[referenceImage]}),
     }),
   },deadline);
   let body=await responseJson(response);
