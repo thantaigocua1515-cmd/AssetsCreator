@@ -212,6 +212,7 @@ async function keyedFlowImage(bytes) {
   }
   const background=[...buckets.values()].sort((a,b)=>b.count-a.count)[0];
   const color=[Math.round(background.r/background.count),Math.round(background.g/background.count),Math.round(background.b/background.count)];
+  if (Math.hypot(color[0]-255,color[1],color[2]-255)>100) return bytes;
   for (let i=0;i<data.length;i+=4) {
     const distance=Math.hypot(data[i]-color[0],data[i+1]-color[1],data[i+2]-color[2]);
     if (distance<=60) data[i+3]=0;

@@ -571,6 +571,12 @@ test('MCP upgrade through HTTP', async t => {
         image.data.set(x>=4 && x<12 && y>=4 && y<12 ? [255,255,255,255] : [255,0,255,255],offset);
       }
       const imageBytes=PNG.sync.write(image),requests=[],bodies=[];
+      const greenImage=new PNG({width:16,height:16});
+      for (let y=0;y<16;y++) for (let x=0;x<16;x++) {
+        const offset=(y*16+x)*4;
+        greenImage.data.set(x>=4 && x<12 && y>=4 && y<12 ? [255,255,255,255] : [0,255,0,255],offset);
+      }
+      const greenImageBytes=PNG.sync.write(greenImage);
       let generatedJobs=0;
       const pollCounts=new Map();
       globalThis.fetch=async(url,options={})=>{
@@ -589,8 +595,9 @@ test('MCP upgrade through HTTP', async t => {
           if (count===1) return Response.json({id:job,status:'running'});
           return Response.json({id:job,status:'succeeded',outputs:[{url:`https://flow.test/v1/jobs/${job}/content?index=0`}]});
         }
-        if (/^https:\/\/flow\.test\/v1\/jobs\/job\d+\/content\?index=0$/.test(target)) {
-          return new Response(imageBytes,{headers:{'content-type':'image/png'}});
+        const contentJob=target.match(/^https:\/\/flow\.test\/v1\/jobs\/(job\d+)\/content\?index=0$/)?.[1];
+        if (contentJob) {
+          return new Response(contentJob==='job4' ? greenImageBytes : imageBytes,{headers:{'content-type':'image/png'}});
         }
         if (!target.startsWith('https://flow.test/')) return original(url,options);
         throw new Error('Unexpected Flow provider request');
@@ -606,7 +613,7 @@ test('MCP upgrade through HTTP', async t => {
       const painted=await ok('set_pixels',{projectId:project.projectId,revision:0,frame:0,layer:'base',pixels:[{x:7,y:7,color:'#00ff00'}]});
       const beforeFrame=await call('get_frame',{projectId:project.projectId,frame:0,scale:1});
       const before=PNG.sync.read(Buffer.from(beforeFrame.content[1].data,'base64'));
-      await ok('inpaint_region',{projectId:project.projectId,revision:painted.revision,frame:0,layer:'base',x:1,y:1,w:2,h:2,prompt:'White center'});
+      const edited=await ok('inpaint_region',{projectId:project.projectId,revision:painted.revision,frame:0,layer:'base',x:1,y:1,w:2,h:2,prompt:'White center'});
       const afterFrame=await call('get_frame',{projectId:project.projectId,frame:0,scale:1});
       const after=PNG.sync.read(Buffer.from(afterFrame.content[1].data,'base64'));
       for (let y=0;y<8;y++) for (let x=0;x<8;x++) {
@@ -617,7 +624,14 @@ test('MCP upgrade through HTTP', async t => {
 
       const failed=await fail('generate_sprite_from_text',{prompt:'Fail this job'},'UPSTREAM_ERROR');
       assert.equal(failed.message,'Mock Flow failure');
-      assert.equal(bodies.length,3);
+      const greenEdit=await ok('inpaint_region',{projectId:project.projectId,revision:edited.revision,frame:0,layer:'base',x:0,y:0,w:1,h:1,prompt:'Preserve the green border'});
+      assert.equal(greenEdit.revision,edited.revision+1);
+      const greenFrame=await call('get_frame',{projectId:project.projectId,frame:0,scale:1});
+      const greenPixels=PNG.sync.read(Buffer.from(greenFrame.content[1].data,'base64'));
+      assert.equal(greenPixels.data[3],255);
+      const greenRegion=await ok('get_region',{projectId:project.projectId,frame:0,layer:'base',x:0,y:0,w:1,h:1});
+      assert.notEqual(greenRegion.rows[0],'.');
+      assert.equal(bodies.length,4);
       for (const body of bodies) {
         assert.equal(body.aspect_ratio,'1:1');
         assert.equal(body.max_credits,0);
