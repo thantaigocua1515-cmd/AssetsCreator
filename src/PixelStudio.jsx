@@ -396,7 +396,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
           </div>
         </div>
         <div className="stage" ref={stage}>
-          <div className="artboard" style={{ width, height, transform: `translate(${pan[0]}px, ${pan[1]}px)` }}>
+          <div className="artboard" style={{ width, height, transform: `translate(calc(-50% + ${pan[0]}px), calc(-50% + ${pan[1]}px))` }}>
             <div className="ruler ruler-x">{ruler(project.width, 'left')}</div>
             <div className="ruler ruler-y">{ruler(project.height, 'top')}</div>
             <div className="origin-marker" />

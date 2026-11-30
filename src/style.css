@@ -74,7 +74,7 @@ canvas{image-rendering:pixelated}
 .canvas-actions i{width:1px;height:16px;background:var(--border-bright);margin:0 3px}
 .zoom-value{width:40px;text-align:center}
 .stage{position:relative;min-height:0;display:grid;place-items:center;overflow:hidden;isolation:isolate;background-color:var(--stage);background-image:radial-gradient(#33333a 0.7px,transparent 0.8px);background-size:16px 16px}
-.artboard{position:relative;display:block;background-color:#25252a;background-image:conic-gradient(#2a2a30 25%,transparent 0 50%,#2a2a30 0 75%,transparent 0);background-size:24px 24px;box-shadow:0 0 0 1px #48484d,0 8px 32px #0006;flex:none}
+.artboard{position:absolute;left:50%;top:50%;display:block;background-color:#25252a;background-image:conic-gradient(#2a2a30 25%,transparent 0 50%,#2a2a30 0 75%,transparent 0);background-size:24px 24px;box-shadow:0 0 0 1px #48484d,0 8px 32px #0006;flex:none}
 .pixel-canvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
 .tool-hand{cursor:grab}.tool-hand:active{cursor:grabbing}
 .pixel-grid{background-image:linear-gradient(to right,#08080925 1px,transparent 1px),linear-gradient(to bottom,#08080925 1px,transparent 1px);position:absolute;inset:0;pointer-events:none}
@@ -88,8 +88,8 @@ canvas{image-rendering:pixelated}
 .origin-marker::after{content:"";position:absolute;bottom:3px;right:3px;border-left:5px solid transparent;border-bottom:5px solid #73727c}
 .symmetry-guide{position:absolute;inset:0 50% 0 auto;border-left:1px dashed var(--accent);pointer-events:none}
 .selection-box{position:absolute;border:1px dashed #fff;outline:1px dotted #222;pointer-events:none}
-.stage-tool{position:absolute;bottom:12px;left:12px;display:flex;align-items:center;gap:6px;color:#9898a2;font:10px var(--mono);background:#1c1c20;border:1px solid #303037;border-radius:4px;padding:5px 7px;pointer-events:none}
-.stage-fit{position:absolute;bottom:9px;right:10px;background:#1c1c20;border-color:#303037}
+.stage-tool{position:absolute;bottom:12px;left:12px;z-index:1;display:flex;align-items:center;gap:6px;color:#9898a2;font:10px var(--mono);background:#1c1c20;border:1px solid #303037;border-radius:4px;padding:5px 7px;pointer-events:none}
+.stage-fit{position:absolute;bottom:9px;right:10px;z-index:1;background:#1c1c20;border-color:#303037}
 .timeline{background:var(--panel);border-top:1px solid var(--border);min-width:0;overflow:hidden}
 .timeline-tools{display:flex;align-items:center;justify-content:space-between;height:45px;border-bottom:1px solid #29292e;padding-right:10px}
 .play-controls .play-btn{color:var(--accent)}
