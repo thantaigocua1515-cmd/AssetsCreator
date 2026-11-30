@@ -59,6 +59,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
   const index = Math.min(frameIndex, project.frames.length - 1);
   const pxSize = Math.max(1, Math.floor(Math.min((viewport[0] - 106) / project.width, (viewport[1] - 76) / project.height)));
   const maxZoom = Math.max(4,64 / pxSize);
+  const viewportReady = viewport[0] > 106 && viewport[1] > 76;
   zoomRef.current = zoom;
   panRef.current = pan;
   pxSizeRef.current = pxSize;
@@ -109,6 +110,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
     setZoom(nextZoom);
   };
   const resetView = () => {
+    if (!viewportReady) return;
     const fitZoom = Math.min(1,(viewport[0] - 106) / (project.width * pxSize),(viewport[1] - 76) / (project.height * pxSize));
     const nextZoom = bounded(fitZoom,0.25,maxZoom);
     const nextPan = [0,0];
@@ -117,7 +119,7 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
     setZoom(nextZoom);
     setPan(nextPan);
   };
-  useEffect(() => { resetView(); }, [project.width, project.height]);
+  useEffect(() => { resetView(); }, [project.width, project.height, viewportReady]);
   useEffect(() => { setZoom(value => bounded(value,0.25,maxZoom)); }, [maxZoom]);
 
   useLayoutEffect(() => {
