@@ -44,19 +44,37 @@ function pose(project,source,rest,transforms) {
     }
     owners[i]=nearest;
   }
+  const parentIndices=rest.map(bone=>rest.findIndex(candidate=>candidate.id===bone.parent));
+  const jointRadius=Math.max(1.5,Math.round(project.height*0.08));
+  const sourceIndex=(x,y,b)=>{
+    const posed=skeleton[b],dx=x+0.5-posed.start[0],dy=y+0.5-posed.start[1];
+    const cos=Math.cos(posed.rotation),sin=Math.sin(posed.rotation);
+    const sx=Math.floor(rest[b].start[0]+dx*cos+dy*sin);
+    const sy=Math.floor(rest[b].start[1]-dx*sin+dy*cos);
+    return sx<0 || sy<0 || sx>=project.width || sy>=project.height ? -1 : sy*project.width+sx;
+  };
   return Object.fromEntries(project.layers.map(layer=>{
     const target=blank(project.width,project.height);
     const pixels=source.pixels[layer.id];
     for (let ty=0;ty<project.height;ty++) for (let tx=0;tx<project.width;tx++) {
       const targetIndex=ty*project.width+tx;
       for (let b=0;b<rest.length;b++) {
-        const posed=skeleton[b],dx=tx+0.5-posed.start[0],dy=ty+0.5-posed.start[1];
-        const cos=Math.cos(posed.rotation),sin=Math.sin(posed.rotation);
-        const sx=Math.floor(rest[b].start[0]+dx*cos+dy*sin);
-        const sy=Math.floor(rest[b].start[1]-dx*sin+dy*cos);
-        if (sx<0 || sy<0 || sx>=project.width || sy>=project.height) continue;
-        const sourceIndex=sy*project.width+sx;
-        if (pixels[sourceIndex]!==null && owners[sourceIndex]===b) target[targetIndex]=pixels[sourceIndex];
+        const source=sourceIndex(tx,ty,b);
+        if (source>=0 && pixels[source]!==null && owners[source]===b) target[targetIndex]=pixels[source];
+      }
+    }
+    for (let ty=0;ty<project.height;ty++) for (let tx=0;tx<project.width;tx++) {
+      const targetIndex=ty*project.width+tx;
+      if (target[targetIndex]!==null) continue;
+      for (let b=0;b<rest.length;b++) {
+        const parent=parentIndices[b];
+        if (parent<0) continue;
+        const posed=skeleton[b];
+        if (Math.hypot(tx+0.5-posed.start[0],ty+0.5-posed.start[1])>jointRadius) continue;
+        const source=sourceIndex(tx,ty,b);
+        if (source<0 || pixels[source]===null || (owners[source]!==b && owners[source]!==parent)) continue;
+        target[targetIndex]=pixels[source];
+        break;
       }
     }
     return [layer.id,target];

@@ -221,6 +221,28 @@ test('MCP upgrade through HTTP', async t => {
       assert(!result.isError,JSON.stringify(result.structuredContent));
       return result.structuredContent.pixels.base.filter(color=>color!==null).length;
     };
+    const componentCount=async(projectId,frame)=>{
+      const result=await call('get_frame',{projectId,frame,scale:1,includePixels:true,layers:['base']});
+      assert(!result.isError,JSON.stringify(result.structuredContent));
+      const pixels=result.structuredContent.pixels.base,visited=new Uint8Array(pixels.length);
+      let components=0;
+      for(let i=0;i<pixels.length;i++) {
+        if(pixels[i]===null || visited[i]) continue;
+        components++;
+        const queue=[i];
+        visited[i]=1;
+        for(let at=0;at<queue.length;at++) {
+          const current=queue[at],x=current%32,y=Math.floor(current/32);
+          for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) {
+            const nx=x+dx,ny=y+dy;
+            if(nx<0 || ny<0 || nx>=32 || ny>=32) continue;
+            const next=ny*32+nx;
+            if(pixels[next]!==null && !visited[next]) { visited[next]=1;queue.push(next); }
+          }
+        }
+      }
+      return components;
+    };
     const diff=async(projectId,a,b)=>(await ok('diff_frames',{projectId,a,b})).changedPixels;
     for(const preset of ['idle-bob','walk','run','attack-slash','hurt-flash','death-fall','jump']) {
       const project=await newProject(`Animation ${preset}`);
@@ -244,9 +266,10 @@ test('MCP upgrade through HTTP', async t => {
     const poseProject=await newProject('Rotated Rig');
     await ok('set_pixels',{projectId:poseProject.projectId,revision:0,frame:0,layer:'base',pixels});
     const rig=await ok('auto_rig_sprite',{projectId:poseProject.projectId,revision:1,frame:0,save:true,preset:'humanoid'});
-    const posed=await ok('pose_from_rig',{projectId:poseProject.projectId,revision:rig.revision,sourceFrame:0,toFrame:'new',bones:{'arm-r':{rotate:45}}});
+    const posed=await ok('pose_from_rig',{projectId:poseProject.projectId,revision:rig.revision,sourceFrame:0,toFrame:'new',bones:{'arm-r':{rotate:90}}});
     const originalCount=await counts(poseProject.projectId,0);
     assert(Math.abs(await counts(poseProject.projectId,posed.changed.frameId)-originalCount)<=originalCount*0.15);
+    assert.equal(await componentCount(poseProject.projectId,posed.changed.frameId),1);
 
     const shifted=await newProject('Shift Clipping',8,8);
     await ok('set_pixels',{projectId:shifted.projectId,revision:0,frame:0,layer:'base',pixels:[{x:7,y:4,color:'#fff'}]});
