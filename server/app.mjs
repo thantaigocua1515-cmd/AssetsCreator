@@ -14,7 +14,7 @@ import { findKey, keyBindings, validScope, withWorkspace } from './workspace.mjs
 
 export const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit:'24mb' }));
+app.use(express.json({ limit:'96mb' }));
 
 const webSecret = () => process.env.ASSETSTUDIO_WEB_TOKEN || process.env.ASSETSTUDIO_MCP_TOKEN;
 const mcpSecret = () => process.env.ASSETSTUDIO_MCP_TOKEN;
