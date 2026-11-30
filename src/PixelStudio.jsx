@@ -109,12 +109,15 @@ export default function PixelStudio({ store, frameIndex, setFrameIndex, notify, 
     setZoom(nextZoom);
   };
   const resetView = () => {
+    const fitZoom = Math.min(1,(viewport[0] - 106) / (project.width * pxSize),(viewport[1] - 76) / (project.height * pxSize));
+    const nextZoom = bounded(fitZoom,0.25,maxZoom);
     const nextPan = [0,0];
-    zoomRef.current = 1;
+    zoomRef.current = nextZoom;
     panRef.current = nextPan;
-    setZoom(1);
+    setZoom(nextZoom);
     setPan(nextPan);
   };
+  useEffect(() => { resetView(); }, [project.width, project.height]);
   useEffect(() => { setZoom(value => bounded(value,0.25,maxZoom)); }, [maxZoom]);
 
   useLayoutEffect(() => {
