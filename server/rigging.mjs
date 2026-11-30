@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { autoRig, posedBones, skinPoint } from '../src/rig.js';
+import { autoRig, posedBones, segmentDistance } from '../src/rig.js';
 import { blank } from '../src/project.js';
 import { AssetError } from './errors.mjs';
-import { frameIndex, insertFrame, operation, operations, writePixel } from './project-ops.mjs';
+import { frameIndex, insertFrame, operation, operations } from './project-ops.mjs';
 import { raster } from './composite.mjs';
 import { enforceBudget } from './store.mjs';
 import * as s from './schema.mjs';
@@ -25,7 +25,7 @@ const boneTransform=z.object({
   rotate:z.number().min(-360).max(360).default(0),
   translate:z.union([s.point,z.tuple([z.number(),z.number()])]).optional(),
 });
-function pose(project,source,rest,transforms,clip) {
+function pose(project,source,rest,transforms) {
   if (project.width*project.height*project.layers.length>1_048_576) throw new AssetError('LIMIT_EXCEEDED','Pose a smaller project or resize the source frame.');
   const angles={}, translations={};
   for (const [id,options] of Object.entries(transforms)) {
@@ -34,13 +34,31 @@ function pose(project,source,rest,transforms,clip) {
     if (options.translate) translations[id]=Array.isArray(options.translate) ? options.translate : [options.translate.x,options.translate.y];
   }
   const skeleton=posedBones(rest,angles,translations);
+  const owners=new Int32Array(project.width*project.height);
+  for (let i=0;i<owners.length;i++) {
+    const x=i%project.width+0.5,y=Math.floor(i/project.width)+0.5;
+    let nearest=0,distance=Infinity;
+    for (let b=0;b<rest.length;b++) {
+      const candidate=segmentDistance(x,y,rest[b]);
+      if (candidate<distance) { nearest=b;distance=candidate; }
+    }
+    owners[i]=nearest;
+  }
   return Object.fromEntries(project.layers.map(layer=>{
     const target=blank(project.width,project.height);
-    source.pixels[layer.id].forEach((color,i)=>{
-      if (color===null) return;
-      const [x,y]=skinPoint(i%project.width+0.5,Math.floor(i/project.width)+0.5,rest,skeleton);
-      writePixel(project,target,Math.floor(x),Math.floor(y),color,clip);
-    });
+    const pixels=source.pixels[layer.id];
+    for (let ty=0;ty<project.height;ty++) for (let tx=0;tx<project.width;tx++) {
+      const targetIndex=ty*project.width+tx;
+      for (let b=0;b<rest.length;b++) {
+        const posed=skeleton[b],dx=tx+0.5-posed.start[0],dy=ty+0.5-posed.start[1];
+        const cos=Math.cos(posed.rotation),sin=Math.sin(posed.rotation);
+        const sx=Math.floor(rest[b].start[0]+dx*cos+dy*sin);
+        const sy=Math.floor(rest[b].start[1]-dx*sin+dy*cos);
+        if (sx<0 || sy<0 || sx>=project.width || sy>=project.height) continue;
+        const sourceIndex=sy*project.width+sx;
+        if (pixels[sourceIndex]!==null && owners[sourceIndex]===b) target[targetIndex]=pixels[sourceIndex];
+      }
+    }
     return [layer.id,target];
   }));
 }
@@ -56,13 +74,13 @@ operation('pose_from_rig','Pose Saved Rig','Transform saved bones and paint the 
   });
 
 function animationPose(preset,i,count,head) {
-  const phase=i/count*2*Math.PI, wave=Math.sin(phase), amount=count===1 ? 0 : i/(count-1);
+  const phase=i/count*2*Math.PI, wave=Math.sin(phase), cosine=Math.cos(phase), amount=count===1 ? 0 : i/(count-1);
   if (preset==='idle-bob') return { root:{translate:[0,-Math.round((1+wave)*0.03*head)]},head:{rotate:wave*3} };
   if (preset==='jump') return { root:{translate:[0,-Math.round(Math.sin(amount*Math.PI)*head*0.22)]},head:{rotate:wave*8} };
   if (preset==='death-fall') return { root:{rotate:amount*75,translate:[0,amount*head*0.1]} };
   if (preset==='attack-slash') return { root:{rotate:wave*12},'arm-r':{rotate:-65*wave},'forearm-r':{rotate:20*wave} };
-  const angle=wave*(preset==='run' ? 42 : 24);
-  return { root:{translate:[0,-Math.abs(wave)*head*0.03]},'leg-l':{rotate:angle},'leg-r':{rotate:-angle},
+  const angle=cosine*(preset==='run' ? 42 : 24);
+  return { root:{translate:[0,-Math.round((1-Math.abs(cosine))*head*0.06)]},'leg-l':{rotate:angle},'leg-r':{rotate:-angle},
     'arm-l':{rotate:-angle*0.6},'arm-r':{rotate:angle*0.6},'shin-r':{rotate:Math.max(0,angle)},'shin-l':{rotate:Math.max(0,-angle)} };
 }
 
@@ -82,7 +100,7 @@ operation('generate_animation','Generate Sprite Animation','Append a procedural 
       } else {
         const parts=animationPose(args.preset,i,args.frames,project.height);
         const transforms=Object.fromEntries(Object.entries(parts).filter(([id])=>keys.has(id)));
-        project.frames[frame.index].pixels=pose(project,source,rest,transforms,args.clip);
+        project.frames[frame.index].pixels=pose(project,source,rest,transforms);
       }
       frameIds.push(frame.frameId);
     }

@@ -82,8 +82,21 @@ export function checkSeamless(project,args) {
   const png=tilePixels(project,args.tile,args.frame);
   const mismatches=[];
   const at=(x,y)=>png.data.readUInt32BE((y*png.width+x)*4);
-  for(let x=0;x<png.width;x++) if(at(x,0)!==at(x,png.height-1)) mismatches.push({edge:'vertical',index:x});
-  for(let y=0;y<png.height;y++) if(at(0,y)!==at(png.width-1,y)) mismatches.push({edge:'horizontal',index:y});
+  const vertical=new Set(),horizontal=new Set();
+  for(let x=0;x<png.width;x++) for(let y=0;y<png.height-1;y++) {
+    vertical.add(`${at(x,y)},${at(x,y+1)}`);
+  }
+  for(let y=0;y<png.height;y++) for(let x=0;x<png.width-1;x++) {
+    horizontal.add(`${at(x,y)},${at(x+1,y)}`);
+  }
+  for(let x=0;x<png.width;x++) {
+    const first=at(x,png.height-1),second=at(x,0);
+    if(first!==second && !vertical.has(`${first},${second}`)) mismatches.push({edge:'vertical',index:x});
+  }
+  for(let y=0;y<png.height;y++) {
+    const first=at(png.width-1,y),second=at(0,y);
+    if(first!==second && !horizontal.has(`${first},${second}`)) mismatches.push({edge:'horizontal',index:y});
+  }
   return { seamless:mismatches.length===0,mismatches };
 }
 
@@ -92,7 +105,41 @@ const blobMasks=Array.from({length:256},(_,i)=>i).filter(mask=>corners.every(([a
 const maskNames=['north','east','south','west','northWest','northEast','southWest','southEast'];
 const innerCorners=['innerNorthWest','innerNorthEast','innerSouthWest','innerSouthEast'];
 
-async function makeA2(project,args,center,pieces) {
+function darken(image,x,y,factor) {
+  const i=(y*image.width+x)*4;
+  for(let channel=0;channel<3;channel++) image.data[i+channel]=Math.round(image.data[i+channel]*factor);
+}
+
+function darkenSides(center,sides) {
+  const image=allocate(center.width,center.height);
+  center.data.copy(image.data);
+  for(const side of sides) for(let depth=0;depth<2;depth++) {
+    const shade=depth===0 ? 0.55 : 0.8;
+    if(side==='north' || side==='south') {
+      const y=side==='north' ? depth : center.height-1-depth;
+      for(let x=0;x<center.width;x++) darken(image,x,y,shade);
+    } else {
+      const x=side==='west' ? depth : center.width-1-depth;
+      for(let y=0;y<center.height;y++) darken(image,x,y,shade);
+    }
+  }
+  return image;
+}
+
+function outerCorner(center,sides,x,y) {
+  const image=darkenSides(center,sides);
+  image.data[(y*image.width+x)*4+3]=0;
+  return image;
+}
+
+function innerCorner(center,x,y) {
+  const image=allocate(center.width,center.height);
+  center.data.copy(image.data);
+  for(let dy=0;dy<2;dy++) for(let dx=0;dx<2;dx++) darken(image,x+dx,y+dy,0.55);
+  return image;
+}
+
+async function makeA2(project,args,center,pieces,inners) {
   const w=center.width,h=center.height;
   if (w%2 || h%2) throw new AssetError('INVALID_ARGUMENT','RPG Maker A2 needs even tile dimensions.');
   s.dimension.parse(w*2);s.dimension.parse(h*3);
@@ -106,8 +153,7 @@ async function makeA2(project,args,center,pieces) {
   for (let i=0;i<4;i++) {
     const x=i%2*cw,y=Math.floor(i/2)*ch;
     PNG.bitblt(outer[i],sheet,x,y,cw,ch,x,y);
-    const inner=args.source[innerCorners[i]]===undefined ? outer[i] : tilePixels(project,args.source[innerCorners[i]],args.frame);
-    PNG.bitblt(inner,sheet,x,y,cw,ch,w+x,y);
+    PNG.bitblt(inners[i],sheet,x,y,cw,ch,w+x,y);
   }
   const quadrants=[
     [[outer[0],0],[pieces.north,1],[pieces.north,0],[outer[1],1]],
@@ -130,8 +176,22 @@ export async function makeAutotile(args) {
   const info=tilesetInfo(project), w=info.tileWidth,h=info.tileHeight;
   if (w<2 || h<2) throw new AssetError('INVALID_ARGUMENT','An autotile needs tiles at least 2 × 2.');
   const center=tilePixels(project,args.source.center,args.frame);
-  const pieces=Object.fromEntries(maskNames.map(key=>[key,args.source[key]===undefined ? center : tilePixels(project,args.source[key],args.frame)]));
-  if (args.scheme==='rpgmaker-a2') return makeA2(project,args,center,pieces);
+  const edgeSides=['north','east','south','west'];
+  const pieces=Object.fromEntries(maskNames.slice(0,4).map((key,index)=>[
+    key,args.source[key]===undefined ? darkenSides(center,[edgeSides[index]]) : tilePixels(project,args.source[key],args.frame),
+  ]));
+  const cornerSides=[['north','west'],['north','east'],['south','west'],['south','east']];
+  const cornerPixels=[[0,0],[w-1,0],[0,h-1],[w-1,h-1]];
+  const innerPixels=[[0,0],[w-2,0],[0,h-2],[w-2,h-2]];
+  maskNames.slice(4).forEach((key,index)=>{
+    pieces[key]=args.source[key]===undefined
+      ? outerCorner(center,cornerSides[index],...cornerPixels[index])
+      : tilePixels(project,args.source[key],args.frame);
+  });
+  const inners=Object.fromEntries(innerCorners.map((key,index)=>[
+    key,args.source[key]===undefined ? innerCorner(center,...innerPixels[index]) : tilePixels(project,args.source[key],args.frame),
+  ]));
+  if (args.scheme==='rpgmaker-a2') return makeA2(project,args,center,pieces,innerCorners.map(key=>inners[key]));
   const masks=args.scheme==='wang16' ? Array.from({length:16},(_,i)=>i) : blobMasks;
   const columns=args.scheme==='wang16' ? 4 : 8, rows=Math.ceil(masks.length/columns);
   s.dimension.parse(w*columns);s.dimension.parse(h*rows);
@@ -146,7 +206,7 @@ export async function makeAutotile(args) {
       const corner=(y<h/2 ? 0 : 2)+(x<w/2 ? 0 : 1);
       const hasV=Boolean(mask&cardinal[vertical]), hasH=Boolean(mask&cardinal[horizontal]);
       const piece=!hasV && !hasH ? pieces[maskNames[corner+4]] : !hasV ? pieces[maskNames[vertical]] :
-        !hasH ? pieces[maskNames[horizontal]] : args.scheme!=='wang16' && !(mask&corners[corner][2]) ? pieces[maskNames[corner+4]] : center;
+        !hasH ? pieces[maskNames[horizontal]] : args.scheme==='blob47' && !(mask&corners[corner][2]) ? inners[innerCorners[corner]] : center;
       const at=(y*w+x)*4, pixel=piece.data.subarray(at,at+4);
       data[(top+y)*target.width+left+x]=pixel[3] ? '#'+pixel.toString('hex') : null;
     }
@@ -160,9 +220,9 @@ export async function createTilemap(args) {
   const set=tilesetInfo(tiles.project);
   if (args.width*args.height>262144) throw new AssetError('LIMIT_EXCEEDED','Tilemap exceeds 262,144 cells.');
   const project=newProject(args.name || 'Tilemap',1,1);
-  project.kind='tileset';
+  project.kind='tilemap';
   project.game={ tilemap:{ tilesetId:tiles.projectId,width:args.width,height:args.height,
-    tileCount:set.columns*set.rows,cells:Array(args.width*args.height).fill(0) } };
+    tileWidth:set.tileWidth,tileHeight:set.tileHeight,tileCount:set.columns*set.rows,cells:Array(args.width*args.height).fill(0) } };
   return summary(await createProject(project));
 }
 

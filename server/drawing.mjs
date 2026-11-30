@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { line, shape } from '../src/pixels.js';
+import { line } from '../src/pixels.js';
 import { blank } from '../src/project.js';
 import { operation, frameIndex, getTag, layerIndex, writePixel, insertFrame, operations } from './project-ops.mjs';
 import { AssetError } from './errors.mjs';
@@ -14,6 +14,7 @@ const coordinate={x:s.coord,y:s.coord}, optionalRect={x:s.coord.default(0),y:s.c
 const color={color:s.pixelColor};
 const tolerance=z.number().int().min(0).max(255).default(0);
 const directions=z.enum(['top-left','top','top-right','left','right','bottom-left','bottom','bottom-right']);
+const ellipseNeighbors=[[1,0],[-1,0],[0,1],[0,-1]];
 export const dither=z.enum(['none','bayer','floyd']);
 export const paletteInput=z.union([s.name,s.paletteColors]);
 
@@ -77,15 +78,17 @@ draw('draw_ellipse','Draw Ellipse','Draw an ellipse from its center and integer 
   {cx:s.coord,cy:s.coord,rx:z.number().int().min(0).max(2048),ry:z.number().int().min(0).max(2048),...color,fill:s.pixelColor.optional()},
   (project,data,args)=>{
     const {cx,cy,rx,ry}=args, box={x:cx-rx,y:cy-ry,w:rx*2+1,h:ry*2+1};
-    bounds(project,box,args.clip);
+    const {minX,minY,maxX,maxY}=bounds(project,box,args.clip);
+    const inside=(dx,dy)=>dx*dx/(rx+0.5)**2+dy*dy/(ry+0.5)**2<=1;
     let count=0;
-    if (args.fill!==undefined) count+=each(project,box,args.clip,(x,y,i)=>{
-      const inside=((x-cx)/(rx || 1))**2+((y-cy)/(ry || 1))**2<=1;
-      if (inside) data[i]=args.fill;
-      return inside;
-    });
-    for (const [x,y] of shape('ellipse',[cx-rx,cy-ry],[cx+rx,cy+ry])) {
-      count+=Number(writePixel(project,data,x,y,args.color,args.clip));
+    for (let y=minY;y<maxY;y++) for (let x=minX;x<maxX;x++) {
+      const dx=x-cx,dy=y-cy;
+      if (!inside(dx,dy)) continue;
+      const index=y*project.width+x;
+      if (args.fill!==undefined) { data[index]=args.fill;count++; }
+      if (ellipseNeighbors.some(([ox,oy])=>!inside(dx+ox,dy+oy))) {
+        data[index]=args.color;count++;
+      }
     }
     return count;
   });
@@ -178,7 +181,8 @@ draw('shift','Shift Pixels','Translate a layer with optional wrap.',
     for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
       const color=before[y*w+x];
       if (color===null) continue;
-      count+=Number(writePixel(project,data,args.wrap ? mod(x+args.dx,w) : x+args.dx,args.wrap ? mod(y+args.dy,h) : y+args.dy,color,args.clip));
+      const nx=args.wrap ? mod(x+args.dx,w) : x+args.dx,ny=args.wrap ? mod(y+args.dy,h) : y+args.dy;
+      if (onCanvas(project,nx,ny)) { data[ny*w+nx]=color;count++; }
     }
     return count;
   });

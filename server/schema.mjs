@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-export const dimension = z.number().int().min(1).max(2048);
+export const MAX_DIMENSION = 2048;
+export const dimension = z.number().int().min(1).max(MAX_DIMENSION);
 export const coord = z.number().int().min(-4096).max(4096);
 export const index = z.number().int().min(0).max(499);
 export const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -13,7 +14,7 @@ export const bounds = z.object({ x:coord, y:coord, w:dimension, h:dimension });
 export const point = z.object({ x:z.number().finite(), y:z.number().finite() });
 export const duration = z.number().int().min(10).max(10000);
 export const fps = z.number().int().min(1).max(60);
-export const kind = z.enum(['sprite','tileset','ui','vfx']);
+export const kind = z.enum(['sprite','tileset','tilemap','ui','vfx']);
 export const blend = z.enum(['normal','multiply','add']);
 export const loop = z.enum(['forward','reverse','pingpong','once']);
 

@@ -44,11 +44,14 @@ async function readRecord(key) {
     const blob = await readBlob(key);
     if (!blob) return { value:null, etag:null };
     const data = Buffer.from(await new Response(blob.stream).arrayBuffer());
-    return { value:JSON.parse(gunzipSync(data).toString('utf8')), etag:blob.blob.etag };
+    const lastWrite=blob.blob.uploadedAt;
+    return { value:JSON.parse(gunzipSync(data).toString('utf8')), etag:blob.blob.etag,
+      updatedAt:lastWrite instanceof Date ? lastWrite.toISOString() : lastWrite };
   }
   try {
     const data = fs.readFileSync(localKey(key));
-    return { value:JSON.parse(key === defaultKey ? data.toString('utf8') : gunzipSync(data).toString('utf8')) };
+    return { value:JSON.parse(key === defaultKey ? data.toString('utf8') : gunzipSync(data).toString('utf8')),
+      updatedAt:fs.statSync(localKey(key)).mtime.toISOString() };
   } catch (error) {
     if (error.code === 'ENOENT') return { value:null };
     throw error;
@@ -91,7 +94,11 @@ async function load(id) {
   const current = await readRecord(projectKey(id));
   const value = current.value ?? (id === defaultId ? empty() : null);
   if (!value) throw new AssetError('UNKNOWN_PROJECT', `Unknown project: ${id}`);
-  return { ...current, value:normalizeRecord(value,id) };
+  const record=normalizeRecord(value,id);
+  if (record.revision>0 && record.updatedAt==='1970-01-01T00:00:00.000Z' && current.updatedAt) {
+    record.updatedAt=current.updatedAt;
+  }
+  return { ...current, value:record };
 }
 
 export async function getProject(id = defaultId) {
