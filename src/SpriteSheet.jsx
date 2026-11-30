@@ -159,7 +159,7 @@ export default function SpriteSheet({ project, onEdit, onExport, notify }) {
       scratch.width = result.width; scratch.height = result.height;
       const ctx = scratch.getContext('2d');
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(frame.canvas,0,0,Math.max(1,Math.round(frame.width * scale)),Math.max(1,Math.round(frame.height * scale)));
+      ctx.drawImage(frame.canvas,0,0,Math.max(1,Math.floor(frame.width * scale)),Math.max(1,Math.floor(frame.height * scale)));
       const { data } = ctx.getImageData(0,0,result.width,result.height);
       return { id: uid(), pixels: { base: Array.from({ length: result.width * result.height }, (_, i) =>
         data[i*4+3] ? '#' + Array.from(data.subarray(i*4,i*4+4)).map(v => v.toString(16).padStart(2,'0')).join('') : null) } };
