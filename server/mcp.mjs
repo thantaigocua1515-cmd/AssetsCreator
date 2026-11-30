@@ -24,7 +24,7 @@ import { paletteInput } from './drawing.mjs';
 import { registerSurface } from './mcp-surface.mjs';
 
 import { withWorkspace } from './workspace.mjs';
-import { deleteArtifact, listArtifacts } from './artifacts.mjs';
+import { deleteArtifact, downloadSecret, listArtifacts } from './artifacts.mjs';
 
 import { convertToArt, generateSprite, inpaint } from './ai-art.mjs';
 import { synthesize } from './audio.mjs';
@@ -78,7 +78,7 @@ register('get_capabilities','Get Capabilities','Read the server version, enabled
     limits:z.object({maxCanvasDimension:z.number(),maxFrames:z.number(),maxLayers:z.number(),pixelBudget:z.number(),sourceBytes:z.number()}),
   }),()=>({
     version,hosted,ai:Boolean(process.env.ASSETSTUDIO_AI_API_KEY),
-    publicExports:Boolean(hosted && process.env.ASSETSTUDIO_PUBLIC_BLOB_TOKEN),exportFormats,
+    publicExports:Boolean(hosted && process.env.ASSETSTUDIO_PUBLIC_BLOB_TOKEN && downloadSecret()),exportFormats,
     limits:{maxCanvasDimension:s.MAX_DIMENSION,maxFrames:s.MAX_FRAMES,maxLayers:s.MAX_LAYERS,pixelBudget:s.CELLS,sourceBytes:sourceLimit},
   }),{readOnly:true});
 
