@@ -334,6 +334,12 @@ test('MCP upgrade through HTTP', async t => {
     assert.equal(auto.masks.length,47);
     const autotileFrame=await call('get_frame',{projectId:auto.projectId,frame:0,scale:1});
     const autotileImage=PNG.sync.read(Buffer.from(autotileFrame.content[1].data,'base64'));
+    const innerIndex=auto.masks.indexOf(9),innerX=innerIndex%8*8,innerY=Math.floor(innerIndex/8)*8;
+    const rgb=(x,y)=>[...autotileImage.data.subarray(((innerY+y)*autotileImage.width+innerX+x)*4,((innerY+y)*autotileImage.width+innerX+x)*4+3)];
+    assert.deepEqual(rgb(0,0),[10,29,47]);
+    assert.deepEqual(rgb(1,0),[10,29,47]);
+    assert.deepEqual(rgb(0,1),[10,29,47]);
+    assert.deepEqual(rgb(1,1),[14,42,69]);
     const autotileTiles=new Set();
     for(let tile=0;tile<47;tile++) {
       const x=tile%8*8,y=Math.floor(tile/8)*8,piece=new PNG({width:8,height:8});

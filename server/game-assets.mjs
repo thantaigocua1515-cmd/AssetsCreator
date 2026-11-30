@@ -135,7 +135,11 @@ function outerCorner(center,sides,x,y) {
 function innerCorner(center,x,y) {
   const image=allocate(center.width,center.height);
   center.data.copy(image.data);
-  for(let dy=0;dy<2;dy++) for(let dx=0;dx<2;dx++) darken(image,x+dx,y+dy,0.55);
+  for(let dy=0;dy<2;dy++) for(let dx=0;dx<2;dx++) {
+    const px=x+dx,py=y+dy;
+    const depth=Math.min(Math.min(px,center.width-1-px),Math.min(py,center.height-1-py));
+    darken(image,px,py,depth===0 ? 0.55 : 0.8);
+  }
   return image;
 }
 
