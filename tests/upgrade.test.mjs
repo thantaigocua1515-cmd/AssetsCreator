@@ -14,6 +14,7 @@ import sharp from 'sharp';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { posedBones, segmentDistance } from '../src/rig.js';
 
 test('MCP upgrade through HTTP', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'assetstudio-upgrade-'));
@@ -243,6 +244,32 @@ test('MCP upgrade through HTTP', async t => {
       }
       return components;
     };
+    const rigidPose=(pixels,bones)=>{
+      const skeleton=posedBones(bones,{'arm-r':90}),owners=new Int32Array(32*32);
+      for(let i=0;i<owners.length;i++) {
+        const x=i%32+0.5,y=Math.floor(i/32)+0.5;
+        let nearest=0,distance=Infinity;
+        for(let b=0;b<bones.length;b++) {
+          const candidate=segmentDistance(x,y,bones[b]);
+          if(candidate<distance) { nearest=b;distance=candidate; }
+        }
+        owners[i]=nearest;
+      }
+      const target=Array(32*32).fill(null);
+      for(let ty=0;ty<32;ty++) for(let tx=0;tx<32;tx++) {
+        const targetIndex=ty*32+tx;
+        for(let b=0;b<bones.length;b++) {
+          const posed=skeleton[b],dx=tx+0.5-posed.start[0],dy=ty+0.5-posed.start[1];
+          const cos=Math.cos(posed.rotation),sin=Math.sin(posed.rotation);
+          const sx=Math.floor(bones[b].start[0]+dx*cos+dy*sin);
+          const sy=Math.floor(bones[b].start[1]-dx*sin+dy*cos);
+          if(sx<0 || sy<0 || sx>=32 || sy>=32) continue;
+          const source=sy*32+sx;
+          if(pixels[source]!==null && owners[source]===b) target[targetIndex]=pixels[source];
+        }
+      }
+      return target;
+    };
     const diff=async(projectId,a,b)=>(await ok('diff_frames',{projectId,a,b})).changedPixels;
     for(const preset of ['idle-bob','walk','run','attack-slash','hurt-flash','death-fall','jump']) {
       const project=await newProject(`Animation ${preset}`);
@@ -270,6 +297,25 @@ test('MCP upgrade through HTTP', async t => {
     const originalCount=await counts(poseProject.projectId,0);
     assert(Math.abs(await counts(poseProject.projectId,posed.changed.frameId)-originalCount)<=originalCount*0.15);
     assert.equal(await componentCount(poseProject.projectId,posed.changed.frameId),1);
+    const detached=await ok('pose_from_rig',{projectId:poseProject.projectId,revision:posed.revision,sourceFrame:0,toFrame:'new',bones:{'forearm-r':{translate:{x:6,y:0}}}});
+    assert(await counts(poseProject.projectId,detached.changed.frameId)<=originalCount*1.05);
+
+    const layered=await newProject('Layered Joint Fill');
+    const isRightArm=({x,y})=>y>=9 && y<=11 && x>=21;
+    const body=await ok('set_pixels',{projectId:layered.projectId,revision:0,frame:0,layer:'base',pixels:pixels.filter(pixel=>!isRightArm(pixel))});
+    const added=await ok('add_layer',{projectId:layered.projectId,revision:body.revision,name:'Right Arm'});
+    const armLayer=added.changed.layerId;
+    const arm=await ok('set_pixels',{projectId:layered.projectId,revision:added.revision,frame:0,layer:armLayer,pixels:pixels.filter(isRightArm)});
+    const layeredRig=await ok('auto_rig_sprite',{projectId:layered.projectId,revision:arm.revision,frame:0,save:true,preset:'humanoid'});
+    const layeredPose=await ok('pose_from_rig',{projectId:layered.projectId,revision:layeredRig.revision,sourceFrame:0,toFrame:'new',bones:{'arm-r':{rotate:90}}});
+    const layeredSource=await call('get_frame',{projectId:layered.projectId,frame:0,scale:1,includePixels:true,layers:['base',armLayer]});
+    const layeredOutput=await call('get_frame',{projectId:layered.projectId,frame:layeredPose.changed.frameId,scale:1,includePixels:true,layers:['base',armLayer]});
+    const sourcePixels=layeredSource.structuredContent.pixels,outputPixels=layeredOutput.structuredContent.pixels;
+    const baseRigid=rigidPose(sourcePixels.base,layeredRig.bones);
+    const armRigid=rigidPose(sourcePixels[armLayer],layeredRig.bones);
+    const baseBridges=outputPixels.base.flatMap((pixel,index)=>baseRigid[index]===null && pixel!==null ? [index] : []);
+    assert(baseBridges.length>0);
+    assert(baseBridges.every(index=>armRigid[index]===null));
 
     const shifted=await newProject('Shift Clipping',8,8);
     await ok('set_pixels',{projectId:shifted.projectId,revision:0,frame:0,layer:'base',pixels:[{x:7,y:4,color:'#fff'}]});

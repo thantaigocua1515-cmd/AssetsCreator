@@ -53,8 +53,9 @@ function pose(project,source,rest,transforms) {
     const sy=Math.floor(rest[b].start[1]-dx*sin+dy*cos);
     return sx<0 || sy<0 || sx>=project.width || sy>=project.height ? -1 : sy*project.width+sx;
   };
-  return Object.fromEntries(project.layers.map(layer=>{
-    const target=blank(project.width,project.height);
+  const targets=Object.fromEntries(project.layers.map(layer=>[layer.id,blank(project.width,project.height)]));
+  for (const layer of project.layers) {
+    const target=targets[layer.id];
     const pixels=source.pixels[layer.id];
     for (let ty=0;ty<project.height;ty++) for (let tx=0;tx<project.width;tx++) {
       const targetIndex=ty*project.width+tx;
@@ -63,13 +64,27 @@ function pose(project,source,rest,transforms) {
         if (source>=0 && pixels[source]!==null && owners[source]===b) target[targetIndex]=pixels[source];
       }
     }
+  }
+  const bridgeable=new Uint8Array(project.width*project.height);
+  for (let i=0;i<bridgeable.length;i++) {
+    bridgeable[i]=Number(project.layers.every(layer=>targets[layer.id][i]===null));
+  }
+  for (const layer of project.layers) {
+    const target=targets[layer.id];
+    const pixels=source.pixels[layer.id];
     for (let ty=0;ty<project.height;ty++) for (let tx=0;tx<project.width;tx++) {
       const targetIndex=ty*project.width+tx;
-      if (target[targetIndex]!==null) continue;
+      if (!bridgeable[targetIndex]) continue;
       for (let b=0;b<rest.length;b++) {
         const parent=parentIndices[b];
         if (parent<0) continue;
         const posed=skeleton[b];
+        const posedParent=skeleton[parent];
+        const restParent=rest[parent],offsetX=rest[b].start[0]-restParent.end[0],offsetY=rest[b].start[1]-restParent.end[1];
+        const parentCos=Math.cos(posedParent.rotation),parentSin=Math.sin(posedParent.rotation);
+        const attachedX=posedParent.end[0]+offsetX*parentCos-offsetY*parentSin;
+        const attachedY=posedParent.end[1]+offsetX*parentSin+offsetY*parentCos;
+        if (Math.hypot(posed.start[0]-attachedX,posed.start[1]-attachedY)>1) continue;
         if (Math.hypot(tx+0.5-posed.start[0],ty+0.5-posed.start[1])>jointRadius) continue;
         const source=sourceIndex(tx,ty,b);
         if (source<0 || pixels[source]===null || (owners[source]!==b && owners[source]!==parent)) continue;
@@ -77,8 +92,8 @@ function pose(project,source,rest,transforms) {
         break;
       }
     }
-    return [layer.id,target];
-  }));
+  }
+  return targets;
 }
 
 operation('pose_from_rig','Pose Saved Rig','Transform saved bones and paint the posed result into a frame.',
