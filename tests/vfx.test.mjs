@@ -156,6 +156,33 @@ test('VFX MCP generation, composition, mutations, preview, and export',async t=>
   }
   const recolored=await ok('recolor_vfx_theme',{projectId:legacy.projectId,revision:0,theme:'ice'});
   assert.equal(recolored.revision,1);
+  const recolorSpec={width:16,height:16,frames:4,fps:12,seed:8,theme:'fire',dither:'none',cleanup:false,layers:[
+    {id:'base',name:'Base',ramp:'theme',fields:[{type:'flash',radius:0.35}]},
+    {id:'glow',name:'Glow',blend:'add',ramp:'glow',fields:[{type:'shockwave',radius:0.4}]},
+    {id:'smoke',name:'Smoke',ramp:'smoke',fields:[{type:'smoke',radius:0.3}]},
+    {id:'custom',name:'Custom',ramp:['#223344','#bb5533'],fields:[{type:'flash',radius:0.3}]},
+  ]};
+  const recolorProject=await ok('simulate_particles',{name:'Preserve Edits',spec:recolorSpec});
+  const painted=await ok('apply_operations',{projectId:recolorProject.projectId,revision:0,operations:[{
+    op:'set_pixels',frame:0,layer:'base',pixels:[{x:0,y:0,color:'#123456'}],
+  }]});
+  const deleted=await ok('delete_frames',{projectId:recolorProject.projectId,revision:painted.revision,frames:[3]});
+  const beforeRecolor=await ok('get_project',{projectId:recolorProject.projectId});
+  const frameIds=beforeRecolor.frames.map(frame=>frame.id);
+  const recoloredEdited=await ok('recolor_vfx_theme',{projectId:recolorProject.projectId,revision:deleted.revision,theme:'ice'});
+  const afterRecolor=await ok('get_project',{projectId:recolorProject.projectId});
+  const afterFrame=await ok('get_frame',{projectId:recolorProject.projectId,frame:0,includePixels:true,scale:1});
+  assert.equal(afterRecolor.frames.length,3);
+  assert.deepEqual(afterRecolor.frames.map(frame=>frame.id),frameIds);
+  assert.equal(afterFrame.pixels.base[0],'#123456ff');
+  assert.deepEqual(afterRecolor.palette,themeRamp('ice'));
+  const allowedByLayer={base:new Set(themeRamp('ice')),glow:new Set(THEMES.ice.glow),
+    smoke:new Set(THEMES.ice.smoke),custom:new Set(themeRamp('ice'))};
+  for(const [id,pixels] of Object.entries(afterFrame.pixels)) {
+    for(const color of pixels) if(color&&!(id==='base'&&color==='#123456ff')) assert(allowedByLayer[id].has(color),`${id} retained old ramp color ${color}`);
+  }
+  assert.equal(afterRecolor.game.vfx.spec.layers.find(layer=>layer.id==='custom').ramp.length,themeRamp('ice').length);
+  assert.equal(recoloredEdited.revision,deleted.revision+1);
   const looped=await ok('make_vfx_loop',{projectId:generated.projectId,revision:0,crossfade:2});
   assert.equal(looped.revision,1);
   const generic=await ok('export_vfx',{projectId:generated.projectId});

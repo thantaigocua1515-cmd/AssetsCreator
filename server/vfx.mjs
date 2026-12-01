@@ -121,18 +121,58 @@ export async function composeVfx(args) {
     ],game:{vfx:{...(items.length===1&&items[0].item.offset===0&&!items[0].item.x&&!items[0].item.y?{spec:items[0].spec}:{}),compose:{items:args.items}}}});
 }
 
+function specRamp(spec,layer) {
+  if(Array.isArray(layer.ramp)) return layer.ramp.map(s.normalizeColor);
+  const theme=THEMES[spec.theme]||THEMES.fire;
+  if(layer.ramp==='glow') return theme.glow;
+  if(layer.ramp==='smoke') return theme.smoke;
+  return themeRamp(spec.theme,spec.palette);
+}
+
+function layerColorMap(oldRamp,newRamp,outline) {
+  const map=new Map(),outlineRgb=outline?s.normalizeColor(outline).slice(0,7):null;
+  for(let index=0;index<oldRamp.length;index++) {
+    const from=s.normalizeColor(oldRamp[index]).slice(0,7);
+    if(from===outlineRgb) continue;
+    const targetIndex=oldRamp.length<2?0:Math.round(index*(newRamp.length-1)/(oldRamp.length-1));
+    map.set(from,s.normalizeColor(newRamp[targetIndex]).slice(0,7));
+  }
+  return map;
+}
+
 export async function recolorVfx(args) {
   let changed;
   const record=await changeProject(args.revision,project=>{
-    const palette=args.palette?.map(s.normalizeColor)??themeRamp(args.theme);
-    if(project.game?.vfx?.spec) {
-      const spec={...project.game.vfx.spec,...(args.theme?{theme:args.theme,palette:undefined}:{}),...(args.palette?{palette}: {})};
-      const frameIds=project.frames.map(frame=>frame.id);
-      const rendered=engineCall(()=>renderEffect(spec));
-      Object.assign(project,rendered);
-      project.frames=project.frames.map((frame,index)=>({...frame,id:frameIds[index]}));
+    const oldSpec=project.game?.vfx?.spec;
+    const palette=args.palette?.map(s.normalizeColor)??(args.theme?themeRamp(args.theme):themeRamp(oldSpec?.theme,oldSpec?.palette));
+    if(oldSpec) {
+      const spec={
+        ...oldSpec,
+        ...(args.theme?{theme:args.theme,palette:undefined}:{}),
+        ...(args.palette?{palette}:{}),
+        layers:oldSpec.layers.map(layer=>Array.isArray(layer.ramp)?{...layer,ramp:palette}:layer),
+      };
+      const newTheme=THEMES[spec.theme]||THEMES.fire;
+      for(const oldLayer of oldSpec.layers) {
+        if(!project.layers.some(layer=>layer.id===oldLayer.id)) continue;
+        const oldRamp=specRamp(oldSpec,oldLayer);
+        const newRamp=oldLayer.ramp==='glow'?newTheme.glow:oldLayer.ramp==='smoke'?newTheme.smoke:palette;
+        const map=layerColorMap(oldRamp,newRamp,oldSpec.outline);
+        for(const frame of project.frames) {
+          const pixels=frame.pixels[oldLayer.id];
+          if(!pixels) continue;
+          for(let index=0;index<pixels.length;index++) {
+            const color=pixels[index];
+            if(!color) continue;
+            const target=map.get(color.slice(0,7).toLowerCase());
+            if(target) pixels[index]=target+(color.length===9?color.slice(7,9):'ff');
+          }
+        }
+      }
       project.game.vfx.spec=spec;
+      project.palette=themeRamp(spec.theme,spec.palette);
     } else {
+      const palette=args.palette?.map(s.normalizeColor)??themeRamp(args.theme);
       for(const frame of project.frames) for(const pixels of Object.values(frame.pixels)) for(let i=0;i<pixels.length;i++) {
         const color=pixels[i];
         if(!color) continue;
