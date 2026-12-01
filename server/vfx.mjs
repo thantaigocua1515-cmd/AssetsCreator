@@ -7,6 +7,7 @@ import { changeProject, createProject, enforceBudget, getProject } from './store
 import { summary } from './project-ops.mjs';
 import { composite, raster, rgba } from './composite.mjs';
 import { persistFile, writeAtlas } from './export.mjs';
+import { allocate } from './preview.mjs';
 import { slug } from './filenames.mjs';
 import { paletteFor } from './palette.mjs';
 import * as s from './schema.mjs';
@@ -219,7 +220,7 @@ export function previewVfx(project,args) {
   const backgrounds=args.backgrounds??['dark','light'];
   const scale=args.scale??3,columns=Math.ceil(Math.sqrt(project.frames.length)),rows=Math.ceil(project.frames.length/columns);
   const width=project.width*scale*columns,height=project.height*scale*rows;
-  const sheet=new PNG({width,height:height*backgrounds.length});
+  const sheet=allocate(width,height*backgrounds.length);
   const bg={dark:'#101114',light:'#e5e6ec',checker:'#737782'};
   for(let row=0;row<backgrounds.length;row++) {
     const color=rgba(bg[backgrounds[row]]);

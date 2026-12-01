@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { PRESETS, presetInfo, presetNames, presetSpec, renderEffect, themeRamp, THEMES } from '../src/vfx/index.js';
+import { previewVfx } from '../server/vfx.mjs';
 
 const nonempty=frame=>Object.values(frame.pixels).some(pixels=>pixels.some(Boolean));
 const colorsOf=result=>new Set(result.frames.flatMap(frame=>Object.values(frame.pixels).flat().filter(Boolean)));
@@ -82,6 +83,12 @@ test('VFX engine clamps loop counts from unvalidated callers',()=>{
   assert.deepEqual(renderEffect(particleSpec({rate:200})),renderEffect(particleSpec({rate:1000000})));
   assert.deepEqual(renderEffect(particleSpec({life:[120,120]})),renderEffect(particleSpec({life:[121,121]})));
   assert.deepEqual(renderEffect(particleSpec({subCount:20000})),renderEffect(particleSpec({subCount:50000})));
+});
+
+test('VFX preview applies the shared image allocation budget',()=>{
+  const project={width:512,height:512,frames:Array.from({length:32},()=>({}))};
+  assert.throws(()=>previewVfx(project,{scale:8,backgrounds:['dark','light','checker']}),
+    error=>error.code==='LIMIT_EXCEEDED');
 });
 
 test('VFX MCP generation, composition, mutations, preview, and export',async t=>{
