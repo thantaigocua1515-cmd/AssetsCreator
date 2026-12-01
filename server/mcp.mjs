@@ -326,7 +326,7 @@ register('compose_vfx','Compose VFX','Layer up to six effects with frame and pix
 register('recolor_vfx_theme','Recolor VFX Theme','Recolor a VFX project and rerender its stored specification deterministically.',
   {...revArg,theme:z.enum(['fire','ice','poison','holy','shadow','arcane','electric','nature','blood','water','gold']).optional(),
     palette:vfxPalette.optional(),...clip},s.mutationResult,recolorVfx,{destructive:true});
-register('make_vfx_loop','Make VFX Loop','Crossfade the ends of an animation with ordered-dither blending.',
+register('make_vfx_loop','Make VFX Loop','Blend the tail into the head with ordered-dither and shorten the clip by crossfade frames.',
   {...revArg,crossfade:z.number().int().min(1).max(60),...clip},s.mutationResult,makeVfxLoop,{destructive:true});
 register('preview_vfx','Preview VFX','Render a PNG contact sheet over dark, light, or checker backgrounds.',
   {...idArg,scale:z.number().int().min(1).max(8).default(3),backgrounds:z.array(z.enum(['dark','light','checker'])).min(1).max(3).default(['dark','light'])},

@@ -193,24 +193,33 @@ export async function recolorVfx(args) {
 export async function makeVfxLoop(args) {
   let changed;
   const record=await changeProject(args.revision,project=>{
-    const n=args.crossfade;
-    if(n<1||n>Math.floor(project.frames.length/2)) throw new AssetError('INVALID_ARGUMENT','crossfade must be between 1 and half the frame count.');
+    const n=args.crossfade,frameCount=project.frames.length,last=frameCount-n-1;
+    if(n<1||n>Math.floor(frameCount/2)||frameCount-n<2)
+      throw new AssetError('INVALID_ARGUMENT','crossfade must be between 1 and half the frame count and leave at least two frames.');
     const bayer=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
-    const first=project.frames.map(frame=>structuredClone(frame.pixels));
     for(let i=0;i<n;i++) {
-      const t=(i+1)/(n+1),head=i,tail=project.frames.length-n+i;
+      const t=(i+1)/(n+1),head=project.frames[i].pixels,tail=project.frames[frameCount-n+i].pixels;
       for(const layer of project.layers) {
-        const a=first[head][layer.id],b=first[tail][layer.id];
+        const a=head[layer.id],b=tail[layer.id];
         for(let p=0;p<a.length;p++) {
           const threshold=(bayer[((Math.floor(p/project.width)%4)*4+p%project.width)%16]+0.5)/16;
-          if(threshold<t) { project.frames[head].pixels[layer.id][p]=b[p]; project.frames[tail].pixels[layer.id][p]=a[p]; }
+          a[p]=threshold<t?a[p]:b[p];
         }
       }
     }
-    project.tags=(project.tags??[]).map(tag=>tag.name==='effect'?{...tag,loop:'forward'}:tag);
-    if(!project.tags.some(tag=>tag.name==='effect')) project.tags.push({name:'effect',from:0,to:project.frames.length-1,loop:'forward'});
-    if(project.game?.vfx?.spec) project.game.vfx.spec.loop=true;
-    changed={crossfade:n};
+    project.frames.splice(frameCount-n,n);
+    project.tags=(project.tags??[]).map(tag=>{
+      if(tag.name==='effect') return {...tag,from:0,to:last,loop:'forward'};
+      const from=Math.min(last,Math.max(0,tag.from??0)),to=Math.min(last,Math.max(from,tag.to??last));
+      return {...tag,from,to};
+    });
+    if(!project.tags.some(tag=>tag.name==='effect')) project.tags.push({name:'effect',from:0,to:last,loop:'forward'});
+    if(project.game?.vfx?.spec) {
+      project.game.vfx.spec.loop=true;
+      project.game.vfx.spec.frames=project.frames.length;
+      if(Array.isArray(project.game.vfx.spec.timing)) project.game.vfx.spec.timing=project.frames.map(frame=>frame.duration);
+    }
+    changed={crossfade:n,frames:project.frames.length};
     return project;
   },args.projectId);
   return {projectId:record.projectId,revision:record.revision,changed};
