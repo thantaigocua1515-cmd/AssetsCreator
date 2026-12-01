@@ -53,6 +53,19 @@ test('VFX validation, outline, timing, and dither behavior',()=>{
   assert.throws(()=>renderEffect(oversized),error=>error.code==='LIMIT_EXCEEDED');
 });
 
+test('VFX sub-emitter children outlive parent burst events',()=>{
+  for(const loop of [false,true]) {
+    const result=renderEffect({width:16,height:16,frames:5,seed:7,theme:'fire',loop,dither:'none',cleanup:false,layers:[{
+      id:'particles',name:'Particles',emitters:[{
+        shape:{type:'point',x:0.5,y:0.5},burst:[{count:1,at:0}],life:[1,1],speed:[0,0],size:[1,1],
+        sub:{count:3,emitter:{life:[4,4],speed:[0,0],size:[1,1],alpha:[1,1],heat:[1,1],particle:'pixel'}},
+      }],
+    }]});
+    assert(nonempty(result.frames[1]),`children were dropped after a non-loop parent died (loop=${loop})`);
+    assert(nonempty(result.frames[4]),`children did not persist for their lifetime (loop=${loop})`);
+  }
+});
+
 test('VFX engine clamps loop counts from unvalidated callers',()=>{
   const common={x:0.5,y:0.5,window:[0,1]};
   const boundedFields=[

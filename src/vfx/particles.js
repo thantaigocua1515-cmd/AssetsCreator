@@ -65,7 +65,9 @@ function paintParticle(heat,coverage,width,height,particle,blend='normal') {
 
 function* spawnEvents(emitter,frames,seed,currentFrame,loop) {
   const window=emitter.window??[0,1];
-  const life=boundedLife(emitter.life),maxLife=Math.max(...life);
+  const life=boundedLife(emitter.life),parentMaxLife=Math.max(...life);
+  const childMaxLife=emitter.sub?Math.max(...boundedLife(emitter.sub.emitter?.life??[2,4])):0;
+  const maxLife=parentMaxLife+childMaxLife;
   const activeAt=eventFrame=>{
     const age=loop?positiveMod(currentFrame-eventFrame,frames):currentFrame-eventFrame;
     return age>=0&&age<maxLife;
