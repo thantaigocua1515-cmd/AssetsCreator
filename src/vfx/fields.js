@@ -1,6 +1,7 @@
 import { fbm2, valueNoise2 } from './random.js';
 
 const clamp = value => Math.max(0,Math.min(1,value));
+const boundedCount=(value,fallback,min,max)=>Math.max(min,Math.min(max,Number.isFinite(value)?Math.floor(value):fallback));
 const smooth = (a,b,value) => {
   const t=clamp((value-a)/(b-a));
   return t*t*(3-2*t);
@@ -76,14 +77,14 @@ export function sampleField(field,px,py,time,context) {
     case 'lightning': {
       const angle=(field.angle ?? 90)*Math.PI/180;
       const u=dx*Math.cos(angle)+dy*Math.sin(angle), v=-dx*Math.sin(angle)+dy*Math.cos(angle);
-      const length=field.length??1.55,width=field.width??0.025,segments=field.segments??12;
+      const length=field.length??1.55,width=field.width??0.025,segments=boundedCount(field.segments,12,2,32);
       const along=clamp((u+length/2)/length),slot=along*segments,segment=Math.min(segments-1,Math.floor(slot));
       const at=slot-segment;
       const jitter=index=>valueNoise2(index*0.73,id*0.001,id+17)*0.13;
       const center=jitter(segment)+(jitter(segment+1)-jitter(segment))*at+Math.sin(flow*2+segment)*0.004;
       let bolt=inside(width,0.006,Math.abs(v-center))*inside(length/2,0.04,Math.abs(u));
       let branches=0;
-      const count=field.branches??4;
+      const count=boundedCount(field.branches,4,0,32);
       for(let i=0;i<count;i++) {
         const branchU=-length*0.32+(i+1)*length/(count+1);
         const branchSlot=clamp((branchU+length/2)/length)*segments,branchSegment=Math.min(segments-1,Math.floor(branchSlot));
@@ -133,7 +134,7 @@ export function sampleField(field,px,py,time,context) {
         mask=inside(edge,0.045,d)*env*(1-breakup*0.78);
         heat=clamp(0.34+0.42*(1-d/Math.max(0.01,edge))+impact*0.13);
       } else {
-        const h=field.height??0.7,along=clamp((dy+h*0.5)/h),count=field.tongues??5;
+        const h=field.height??0.7,along=clamp((dy+h*0.5)/h),count=boundedCount(field.tongues,5,1,16);
         let flame=0,hotCore=0;
         for(let i=0;i<count;i++) {
           const rank=count===1?0:i/(count-1)-0.5,localNoise=valueNoise2(i*1.7,dy*7-flow,id+i);
@@ -177,7 +178,7 @@ export function sampleField(field,px,py,time,context) {
       mask=best*env; heat=shading||0.34; break;
     }
     case 'vortex': {
-      const r=Math.hypot(dx,dy),angle=Math.atan2(dy,dx),arms=field.arms??3;
+      const r=Math.hypot(dx,dy),angle=Math.atan2(dy,dx),arms=boundedCount(field.arms,3,1,32);
       const twist=angle*arms-Math.log(r+0.04)*3.6+phase*0.55;
       const arm=inside(0.08,0.045,Math.abs(Math.sin(twist+n*0.15)));
       const edge=inside(radius,0.045,r),center=smooth(field.innerRadius??0.09,(field.innerRadius??0.09)+0.04,r);
@@ -240,7 +241,7 @@ export function sampleField(field,px,py,time,context) {
       heat=clamp(0.42+0.25*along+0.28*(core>0.5?1:0)); break;
     }
     case 'circle-glyph': {
-      const r=Math.hypot(dx,dy),angle=Math.atan2(dy,dx),marks=field.marks??8;
+      const r=Math.hypot(dx,dy),angle=Math.atan2(dy,dx),marks=boundedCount(field.marks,8,1,32);
       const rough=1+fbm2(dx*10+flow,dy*10-flow,id)*distort;
       const dr=Math.abs(r-radius*rough),thickness=field.thickness??0.022;
       const rim=inside(thickness,0.007,dr);
@@ -297,7 +298,7 @@ export function sampleField(field,px,py,time,context) {
           const puddle=inside(1,0.18,d);
           mask=Math.max(mask,puddle);
         }
-        const drops=field.drops??7,fall=smooth(0.12,0.9,local);
+        const drops=boundedCount(field.drops,7,1,32),fall=smooth(0.12,0.9,local);
         for(let i=0;i<drops;i++) {
           const seedX=valueNoise2(i*1.7,id,id+13);
           const x0=(seedX-0.5)*radius*1.7,y0=-radius*(0.32+0.13*(i%3));

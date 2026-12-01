@@ -27,7 +27,7 @@ const childEmitter=z.object({
   stretch:z.number().min(0).max(20).optional(),trail:z.number().int().min(0).max(8).optional(),spin:z.number().finite().optional(),
 });
 const emitter=z.object({
-  shape:shape.default({type:'point',x:0.5,y:0.5}),burst:z.array(z.object({count:z.number().int().min(1).max(50000),at:point})).max(120).optional(),
+  shape:shape.default({type:'point',x:0.5,y:0.5}),burst:z.array(z.object({count:z.number().int().min(1).max(20000),at:point})).max(120).optional(),
   rate:z.number().min(0).max(200).optional(),window:z.tuple([point,point]).optional(),life:positiveRange.default([3,6]),
   speed:range.default([1,3]), direction:z.number().finite().default(0),spread:z.number().min(0).max(360).default(0),radial:z.boolean().optional(),
   gravity:z.object({x:z.number().finite(),y:z.number().finite()}).optional(),drag:z.number().min(0).max(1).optional(),
@@ -39,7 +39,8 @@ const emitter=z.object({
 const field=z.object({type:z.enum(['shockwave','flash','lightning','beam','slash','fire','smoke','vortex','shield','aura','pillar','circle-glyph','splash']),
   x:point.default(0.5),y:point.default(0.5),window:z.tuple([point,point]).optional(),radius:z.number().min(0).max(4).optional(),
   thickness:z.number().min(0).max(4).optional(),width:z.number().min(0).max(4).optional(),height:z.number().min(0).max(4).optional(),
-  length:z.number().min(0).max(8).optional(),angle:z.number().finite().optional(),sweep:z.number().min(0).max(360).optional(),
+  length:z.number().min(0).max(8).optional(),segments:z.number().int().min(2).max(32).optional(),tongues:z.number().int().min(1).max(16).optional(),
+  angle:z.number().finite().optional(),sweep:z.number().min(0).max(360).optional(),
   distort:z.number().min(0).max(1).optional(),opacity:point.optional(),heat:point.optional(),
   arms:z.number().int().min(1).max(32).optional(),marks:z.number().int().min(1).max(32).optional(),
   drops:z.number().int().min(1).max(32).optional(),branches:z.number().int().min(0).max(32).optional(),seed:z.number().int().optional(),

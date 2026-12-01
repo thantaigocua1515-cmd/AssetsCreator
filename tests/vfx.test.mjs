@@ -52,6 +52,38 @@ test('VFX validation, outline, timing, and dither behavior',()=>{
   assert.throws(()=>renderEffect(oversized),error=>error.code==='LIMIT_EXCEEDED');
 });
 
+test('VFX engine clamps loop counts from unvalidated callers',()=>{
+  const common={x:0.5,y:0.5,window:[0,1]};
+  const boundedFields=[
+    {...common,type:'lightning',segments:32,branches:32,length:1.55,width:0.025},
+    {...common,type:'fire',mode:'tongues',tongues:16,height:0.7,radius:0.3},
+    {...common,type:'vortex',arms:32,radius:0.38},
+    {...common,type:'circle-glyph',marks:32,radius:0.34},
+    {...common,type:'splash',mode:'blood',drops:32,radius:0.37},
+  ];
+  const oversizedFields=boundedFields.map(field=>({...field,
+    ...(field.segments!==undefined?{segments:1000}:{}),
+    ...(field.branches!==undefined?{branches:1000}:{}),
+    ...(field.tongues!==undefined?{tongues:1000}:{}),
+    ...(field.arms!==undefined?{arms:1000}:{}),
+    ...(field.marks!==undefined?{marks:1000}:{}),
+    ...(field.drops!==undefined?{drops:1000}:{}),
+  }));
+  const fieldSpec=fields=>({width:16,height:16,frames:1,seed:3,theme:'fire',dither:'none',cleanup:false,
+    layers:[{id:'fields',name:'Fields',fields}]});
+  assert.deepEqual(renderEffect(fieldSpec(oversizedFields)),renderEffect(fieldSpec(boundedFields)));
+
+  const particleSpec=({count=1,rate=0,life=[1,1],subCount}={})=>({width:8,height:8,frames:2,seed:4,theme:'fire',loop:true,cleanup:false,
+    layers:[{id:'particles',name:'Particles',emitters:[{
+      shape:{type:'point',x:0.5,y:0.5},burst:[{count,at:0}],rate,life,speed:[0,0],size:[1,1],alpha:[1,1],heat:[1,1],
+      ...(subCount===undefined?{}:{sub:{count:subCount,emitter:{life:[1,1],speed:[0,0],size:[1,1],alpha:[1,1],heat:[1,1]}}}),
+    }]}]});
+  assert.deepEqual(renderEffect(particleSpec({count:20000})),renderEffect(particleSpec({count:50000})));
+  assert.deepEqual(renderEffect(particleSpec({rate:200})),renderEffect(particleSpec({rate:1000000})));
+  assert.deepEqual(renderEffect(particleSpec({life:[120,120]})),renderEffect(particleSpec({life:[121,121]})));
+  assert.deepEqual(renderEffect(particleSpec({subCount:20000})),renderEffect(particleSpec({subCount:50000})));
+});
+
 test('VFX MCP generation, composition, mutations, preview, and export',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'assetstudio-vfx-'));
   const previous={data:process.env.ASSETSTUDIO_DATA_DIR,token:process.env.ASSETSTUDIO_MCP_TOKEN};
@@ -100,6 +132,9 @@ test('VFX MCP generation, composition, mutations, preview, and export',async t=>
   await fail('simulate_particles',{spec:{width:7,height:32,frames:1,layers:[]}},'INVALID_INPUT');
   await fail('simulate_particles',{spec:{width:8,height:8,frames:1,layers:[{
     id:'bad',name:'Bad',fields:[{type:'flash',radius:'large'}],
+  }]}},'INVALID_INPUT');
+  await fail('simulate_particles',{spec:{width:8,height:8,frames:1,layers:[{
+    id:'bad-count',name:'Bad count',fields:[{type:'fire',tongues:17}],
   }]}},'INVALID_INPUT');
   const particleLimit=presetSpec('hit-spark',{width:24,height:24,frames:4});
   particleLimit.layers=[{id:'crowd',name:'Crowd',emitters:[0,1].map(()=>({

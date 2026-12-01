@@ -4,6 +4,12 @@ const clamp=(value,min=0,max=1)=>Math.max(min,Math.min(max,value));
 const mix=(a,b,t)=>a+(b-a)*t;
 const positiveMod=(value,modulus)=>((value%modulus)+modulus)%modulus;
 const range=(values,rng)=>mix(values[0],values[1],rng());
+const boundedNumber=(value,fallback,min,max)=>Number.isFinite(value)?clamp(value,min,max):fallback;
+const boundedCount=(value,fallback,min,max)=>Math.max(min,Math.min(max,Number.isFinite(value)?Math.floor(value):fallback));
+const boundedLife=value=>[
+  boundedNumber(value?.[0],3,1,120),
+  boundedNumber(value?.[1],5,1,120),
+];
 
 function originFor(shape,width,height,rng) {
   const min=Math.min(width,height), cx=(shape.x??0.5)*width, cy=(shape.y??0.5)*height;
@@ -57,21 +63,29 @@ function paintParticle(heat,coverage,width,height,particle,blend='normal') {
   }
 }
 
-function spawnEvents(emitter,frames,seed) {
-  const events=[];
+function* spawnEvents(emitter,frames,seed,currentFrame,loop) {
   const window=emitter.window??[0,1];
+  const life=boundedLife(emitter.life),maxLife=Math.max(...life);
+  const activeAt=eventFrame=>{
+    const age=loop?positiveMod(currentFrame-eventFrame,frames):currentFrame-eventFrame;
+    return age>=0&&age<maxLife;
+  };
   for(let frame=0;frame<frames;frame++) {
     const time=frames===1?0:frame/(frames-1);
     if(time<window[0]||time>window[1]) continue;
+    if(!activeAt(frame)) continue;
     const rng=mulberry32(hash(seed,'rate',frame));
-    const amount=emitter.rate??0,count=Math.floor(amount)+(rng()<amount%1?1:0);
-    for(let j=0;j<count;j++) events.push({frame,index:j});
+    const amount=boundedNumber(emitter.rate,0,0,200),count=Math.floor(amount)+(rng()<amount%1?1:0);
+    for(let j=0;j<count;j++) yield {frame,index:j};
   }
-  for(const [burstIndex,burst] of (emitter.burst??[]).entries()) {
-    const frame=Math.min(frames-1,Math.round(burst.at*(frames-1)));
-    for(let j=0;j<burst.count;j++) events.push({frame,index:j,burstIndex});
+  const bursts=Array.isArray(emitter.burst)?emitter.burst.slice(0,120):[];
+  for(const [burstIndex,burst] of bursts.entries()) {
+    if(!burst||typeof burst!=='object') continue;
+    const at=boundedNumber(burst.at,0,0,1),frame=Math.round(at*(frames-1));
+    if(!activeAt(frame)) continue;
+    const count=boundedCount(burst.count,1,1,20000);
+    for(let j=0;j<count;j++) yield {frame,index:j,burstIndex};
   }
-  return events;
 }
 
 function particleAt(emitter,origin,seed,age,life,width,height) {
@@ -95,11 +109,11 @@ function particleAt(emitter,origin,seed,age,life,width,height) {
 }
 
 function renderChild(heat,coverage,width,height,emitter,parent,seed,age,life,blend) {
-  const count=emitter.sub.count;
+  const count=boundedCount(emitter.sub?.count,1,0,20000);
   let rendered=0;
   for(let j=0;j<count;j++) {
     const sub=emitter.sub.emitter,rng=mulberry32(hash(seed,'sub',j));
-    const childLife=range(sub.life??[2,4],rng);
+    const childLife=range(boundedLife(sub.life??[2,4]),rng);
     if(age>=childLife) continue;
     const origin={x:parent.x,y:parent.y,cx:parent.x,cy:parent.y};
     const particle=particleAt({...sub,shape:{type:'point',x:0.5,y:0.5}},origin,hash(seed,j),age,childLife,width,height);
@@ -110,11 +124,11 @@ function renderChild(heat,coverage,width,height,emitter,parent,seed,age,life,ble
 }
 
 export function rasterizeEmitter(heat,coverage,width,height,spec,emitter,frame,layerIndex,emitterIndex,blend='normal',startingCount=0) {
-  const events=spawnEvents(emitter,spec.frames,hash(spec.seed,layerIndex,emitterIndex));
+  const events=spawnEvents(emitter,spec.frames,hash(spec.seed,layerIndex,emitterIndex),frame,spec.loop);
   let live=startingCount;
   for(const event of events) {
     const seed=hash(spec.seed,layerIndex,emitterIndex,event.frame,event.index,event.burstIndex??-1);
-    const rng=mulberry32(seed),life=Math.max(1,range(emitter.life??[3,5],rng));
+    const rng=mulberry32(seed),life=range(boundedLife(emitter.life),rng);
     const origin=originFor(emitter.shape??{type:'point',x:0.5,y:0.5},width,height,rng);
     const loop=spec.loop;
     let age=loop?positiveMod(frame-event.frame,spec.frames):frame-event.frame;
@@ -130,7 +144,7 @@ export function rasterizeEmitter(heat,coverage,width,height,spec,emitter,frame,l
     }
     if(emitter.sub) {
       const deathFrame=event.frame+Math.floor(life),parent=particleAt(emitter,origin,seed,Math.floor(life),life,width,height);
-      const childLife=emitter.sub.emitter.life?.[1]??4;
+      const childLife=Math.max(...boundedLife(emitter.sub.emitter.life??[2,4]));
       let childAge=spec.loop?positiveMod(frame-deathFrame,spec.frames):frame-deathFrame;
       if(childAge>=0) for(;childAge<childLife;childAge+=spec.loop?spec.frames:childLife+1) {
         live+=renderChild(heat,coverage,width,height,emitter,parent,seed,childAge,life,blend);
