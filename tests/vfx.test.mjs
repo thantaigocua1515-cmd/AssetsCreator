@@ -223,13 +223,21 @@ test('VFX MCP generation, composition, mutations, preview, and export',async t=>
   const looped=await ok('make_vfx_loop',{projectId:generated.projectId,revision:0,crossfade:2});
   assert.equal(looped.revision,1);
   const loopSource=await ok('generate_vfx',{preset:'spark',width:8,height:8,frames:8,seed:12});
+  await ok('apply_operations',{projectId:loopSource.projectId,revision:0,operations:[
+    {op:'set_tag',name:'tail-only',from:7,to:7},
+    {op:'set_tag',name:'straddling',from:5,to:7},
+    {op:'set_tag',name:'interior',from:2,to:4},
+  ]});
   const oldHead=await ok('get_frame',{projectId:loopSource.projectId,frame:0,includePixels:true,scale:1});
   const oldTail=await ok('get_frame',{projectId:loopSource.projectId,frame:7,includePixels:true,scale:1});
-  await ok('make_vfx_loop',{projectId:loopSource.projectId,revision:0,crossfade:1});
+  await ok('make_vfx_loop',{projectId:loopSource.projectId,revision:1,crossfade:1});
   const loopProject=await ok('get_project',{projectId:loopSource.projectId});
   const blendedHead=await ok('get_frame',{projectId:loopSource.projectId,frame:0,includePixels:true,scale:1});
   assert.equal(loopProject.frames.length,7);
   assert.deepEqual(loopProject.tags.find(tag=>tag.name==='effect'),{name:'effect',from:0,to:6,loop:'forward'});
+  assert(!loopProject.tags.some(tag=>tag.name==='tail-only'));
+  assert.deepEqual(loopProject.tags.find(tag=>tag.name==='straddling'),{name:'straddling',from:5,to:6,loop:'forward'});
+  assert.deepEqual(loopProject.tags.find(tag=>tag.name==='interior'),{name:'interior',from:2,to:4,loop:'forward'});
   assert.equal(loopProject.game.vfx.spec.frames,7);
   for(const layer of loopProject.layers) for(let index=0;index<8*8;index++) {
     const color=blendedHead.pixels[layer.id][index];

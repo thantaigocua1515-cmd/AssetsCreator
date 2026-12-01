@@ -215,10 +215,10 @@ export async function makeVfxLoop(args) {
       }
     }
     project.frames.splice(frameCount-n,n);
-    project.tags=(project.tags??[]).map(tag=>{
+    project.tags=(project.tags??[]).flatMap(tag=>{
       if(tag.name==='effect') return {...tag,from:0,to:last,loop:'forward'};
-      const from=Math.min(last,Math.max(0,tag.from??0)),to=Math.min(last,Math.max(from,tag.to??last));
-      return {...tag,from,to};
+      if((tag.from??0)>last) return [];
+      return (tag.to??last)>last?[{...tag,to:last}]:[tag];
     });
     if(!project.tags.some(tag=>tag.name==='effect')) project.tags.push({name:'effect',from:0,to:last,loop:'forward'});
     if(project.game?.vfx?.spec) {
