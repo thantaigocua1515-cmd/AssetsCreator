@@ -224,7 +224,8 @@ export async function makeVfxLoop(args) {
     if(project.game?.vfx?.spec) {
       project.game.vfx.spec.loop=true;
       project.game.vfx.spec.frames=project.frames.length;
-      if(Array.isArray(project.game.vfx.spec.timing)) project.game.vfx.spec.timing=project.frames.map(frame=>frame.duration);
+      if(Array.isArray(project.game.vfx.spec.timing))
+        project.game.vfx.spec.timing=project.frames.map(frame=>frame.duration??Math.round(1000/project.fps));
     }
     changed={crossfade:n,frames:project.frames.length};
     return project;
