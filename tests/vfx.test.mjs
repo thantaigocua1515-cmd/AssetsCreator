@@ -216,6 +216,12 @@ test('VFX MCP generation, composition, mutations, preview, and export',async t=>
   const particlesSceneFile=mixedGodotExport.files.find(file=>file.name.endsWith('_particles.tscn'));
   assert(particlesSceneFile);
   assert.match(await fs.readFile(particlesSceneFile.url,'utf8'),/emit_particle_0/);
+  const linearGodot=await ok('simulate_particles',{name:'Linear Godot Timing',spec:{
+    width:8,height:8,frames:2,fps:12,theme:'fire',timing:'linear',layers:[{id:'field',name:'Field',fields:[{type:'flash'}]}],
+  }});
+  const linearGodotExport=await ok('export_vfx',{projectId:linearGodot.projectId,engine:'godot'});
+  const linearScene=await fs.readFile(linearGodotExport.files.find(file=>file.name.endsWith('.tscn')).url,'utf8');
+  assert.match(linearScene,/"duration": 1\.0/);
   const large=await ok('generate_vfx',{preset:'explosion-large',frames:6,size:24});
   const phaser=await ok('export_vfx',{projectId:large.projectId,engine:'phaser3'});
   const emitterFile=phaser.files.find(file=>file.name.endsWith('.phaser3.json'));
