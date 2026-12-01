@@ -333,7 +333,10 @@ register('preview_vfx','Preview VFX','Render a PNG contact sheet over dark, ligh
   imageSchema,async args=>previewVfx((await read(args)).project,args),{readOnly:true,image:true});
 register('export_vfx','Export VFX','Export blend-group atlases and engine runtime metadata.',
   {...idArg,engine:z.enum(['godot','phaser3','unity','generic']).default('generic'),...clip},
-  filesOutput,async (args,{origin})=>exportVfx((await read(args)).project,args,origin));
+  filesOutput,async (args,{origin})=>{
+    const record=await read(args);
+    return exportVfx(record.project,args,origin,record.projectId,record.revision);
+  });
 
 register('list_exports','List Exports','List persistent exports and issue fresh download links.',
   {limit:z.number().int().min(1).max(100).default(30),cursor:z.string().max(500).optional()},

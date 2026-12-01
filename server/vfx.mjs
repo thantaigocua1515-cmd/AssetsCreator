@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { PNG } from 'pngjs';
 import { effectProject, presetInfo, presetNames, presetSpec, themeNames, themeRamp, THEMES, renderEffect } from '../src/vfx/index.js';
@@ -198,8 +199,9 @@ export function previewVfx(project,args) {
   return {value:{width:sheet.width,height:sheet.height,mime:'image/png'},extra:[{type:'image',mimeType:'image/png',data:PNG.sync.write(sheet).toString('base64')}]};
 }
 
-export async function exportVfx(project,args,origin) {
-  const base=slug(project.name,'vfx'),groups=[...new Set(project.layers.map(layer=>layer.blend||'normal'))],atlases={},files=[];
+export async function exportVfx(project,args,origin,projectId,revision) {
+  const base=slug(project.name,projectId)+'-r'+revision+'-'+randomUUID().slice(0,8);
+  const groups=[...new Set(project.layers.map(layer=>layer.blend||'normal'))],atlases={},files=[];
   const columns=Math.max(1,Math.ceil(Math.sqrt(project.frames.length)));
   for(const blend of groups) {
     const id=groups.length===1?base:`${base}_${blend}`;

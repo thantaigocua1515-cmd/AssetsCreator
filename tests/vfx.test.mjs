@@ -159,7 +159,13 @@ test('VFX MCP generation, composition, mutations, preview, and export',async t=>
   const looped=await ok('make_vfx_loop',{projectId:generated.projectId,revision:0,crossfade:2});
   assert.equal(looped.revision,1);
   const generic=await ok('export_vfx',{projectId:generated.projectId});
-  const manifest=JSON.parse(await fs.readFile(generic.files.find(file=>file.name.endsWith('.vfx.json')).url,'utf8'));
+  const manifestFile=generic.files.find(file=>file.name.endsWith('.vfx.json'));
+  const manifest=JSON.parse(await fs.readFile(manifestFile.url,'utf8'));
+  const genericAgain=await ok('export_vfx',{projectId:generated.projectId});
+  assert(!generic.files.some(file=>genericAgain.files.some(other=>other.name===file.name)));
+  const writtenNames=new Set(generic.files.map(file=>file.name));
+  assert(writtenNames.has(manifestFile.name));
+  for(const atlas of Object.values(manifest.atlases)) assert(writtenNames.has(atlas.name));
   assert.deepEqual(Object.keys(manifest.atlases).sort(),['add','normal']);
   assert.equal(manifest.loop,true);
   assert.equal(manifest.spec.loop,true);
