@@ -135,10 +135,10 @@ function specRamp(spec,layer) {
 function layerColorMap(oldRamp,newRamp,outline) {
   const map=new Map(),outlineRgb=outline?s.normalizeColor(outline).slice(0,7):null;
   for(let index=0;index<oldRamp.length;index++) {
-    const from=s.normalizeColor(oldRamp[index]).slice(0,7);
+    const source=s.normalizeColor(oldRamp[index]),from=source.slice(0,7);
     if(from===outlineRgb) continue;
     const targetIndex=oldRamp.length<2?0:Math.round(index*(newRamp.length-1)/(oldRamp.length-1));
-    map.set(from,s.normalizeColor(newRamp[targetIndex]));
+    map.set(from,{color:s.normalizeColor(newRamp[targetIndex]),sourceAlpha:parseInt(source.slice(7,9),16)||255});
   }
   return map;
 }
@@ -170,9 +170,9 @@ export async function recolorVfx(args) {
             const target=map.get(color.slice(0,7).toLowerCase());
             if(target) {
               const oldAlpha=color.length===9?parseInt(color.slice(7,9),16):255;
-              const targetAlpha=parseInt(target.slice(7,9),16);
-              const alpha=Math.round(oldAlpha*targetAlpha/255).toString(16).padStart(2,'0');
-              pixels[index]=target.slice(0,7)+alpha;
+              const targetAlpha=parseInt(target.color.slice(7,9),16);
+              const alpha=Math.min(255,Math.round(oldAlpha*targetAlpha/target.sourceAlpha)).toString(16).padStart(2,'0');
+              pixels[index]=target.color.slice(0,7)+alpha;
             }
           }
         }
