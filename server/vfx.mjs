@@ -281,7 +281,7 @@ export async function exportVfx(project,args,origin,projectId,revision) {
     files.push(await persistFile(`${base}.tscn`,scene.join('\n'),'text/plain',origin));
     if(spec?.layers?.some(layer=>layer.emitters?.length)) {
       const particles=['[gd_scene load_steps=1 format=3]','[node name="VFXParticles" type="Node2D"]'];
-      spec.layers.flatMap(layer=>layer.emitters.map((item,index)=>({layer,item,index}))).forEach(({layer,item,index})=>{
+      spec.layers.flatMap(layer=>(layer.emitters||[]).map((item,index)=>({layer,item,index}))).forEach(({layer,item,index})=>{
         particles.push(`[node name="${layer.id}_particle_${index}" type="CPUParticles2D" parent="."]`,
           `amount = ${item.rate||item.burst?.reduce((sum,b)=>sum+b.count,0)||16}`,`lifetime = ${Math.max(...(item.life||[4,4]))/spec.fps}`,
           `direction = Vector2(${Math.cos((item.direction||0)*Math.PI/180).toFixed(3)}, ${Math.sin((item.direction||0)*Math.PI/180).toFixed(3)})`,

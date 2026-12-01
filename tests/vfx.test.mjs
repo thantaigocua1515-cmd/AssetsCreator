@@ -206,6 +206,16 @@ test('VFX MCP generation, composition, mutations, preview, and export',async t=>
   const exported=await ok('export_vfx',{projectId:generated.projectId,engine:'godot'});
   const scene=await fs.readFile(exported.files.find(file=>file.name.endsWith('.tscn')).url,'utf8');
   assert.match(scene,/blend_mode = 1/);
+  const mixedGodot=await ok('simulate_particles',{name:'Mixed Godot Layers',spec:{
+    width:8,height:8,frames:2,fps:12,theme:'fire',layers:[
+      {id:'emit',name:'Emitter',emitters:[{burst:[{count:1,at:0}],life:[1,1],speed:[0,0],size:[1,1]}]},
+      {id:'field',name:'Field',fields:[{type:'flash'}]},
+    ],
+  }});
+  const mixedGodotExport=await ok('export_vfx',{projectId:mixedGodot.projectId,engine:'godot'});
+  const particlesSceneFile=mixedGodotExport.files.find(file=>file.name.endsWith('_particles.tscn'));
+  assert(particlesSceneFile);
+  assert.match(await fs.readFile(particlesSceneFile.url,'utf8'),/emit_particle_0/);
   const large=await ok('generate_vfx',{preset:'explosion-large',frames:6,size:24});
   const phaser=await ok('export_vfx',{projectId:large.projectId,engine:'phaser3'});
   const emitterFile=phaser.files.find(file=>file.name.endsWith('.phaser3.json'));
