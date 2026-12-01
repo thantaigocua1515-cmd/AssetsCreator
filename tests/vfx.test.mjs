@@ -210,6 +210,16 @@ test('VFX MCP generation, composition, mutations, preview, and export',async t=>
   }
   assert.equal(afterRecolor.game.vfx.spec.layers.find(layer=>layer.id==='custom').ramp.length,themeRamp('ice').length);
   assert.equal(recoloredEdited.revision,deleted.revision+1);
+  const alphaProject=await ok('simulate_particles',{name:'Recolor Alpha',spec:{
+    width:8,height:8,frames:1,fps:12,seed:5,theme:'fire',palette:['#111111ff','#eeeeeeff'],dither:'none',cleanup:false,
+    layers:[{id:'base',name:'Base',fields:[{type:'flash',radius:0.5}]}],
+  }});
+  const alphaPainted=await ok('apply_operations',{projectId:alphaProject.projectId,revision:0,operations:[{
+    op:'set_pixels',frame:0,layer:'base',pixels:[{x:0,y:0,color:'#11111180'}],
+  }]});
+  await ok('recolor_vfx_theme',{projectId:alphaProject.projectId,revision:alphaPainted.revision,palette:['#12345680','#abcdef40']});
+  const alphaFrame=await ok('get_frame',{projectId:alphaProject.projectId,frame:0,includePixels:true,scale:1});
+  assert.equal(alphaFrame.pixels.base[0],'#12345640');
   const looped=await ok('make_vfx_loop',{projectId:generated.projectId,revision:0,crossfade:2});
   assert.equal(looped.revision,1);
   const loopSource=await ok('generate_vfx',{preset:'spark',width:8,height:8,frames:8,seed:12});

@@ -138,7 +138,7 @@ function layerColorMap(oldRamp,newRamp,outline) {
     const from=s.normalizeColor(oldRamp[index]).slice(0,7);
     if(from===outlineRgb) continue;
     const targetIndex=oldRamp.length<2?0:Math.round(index*(newRamp.length-1)/(oldRamp.length-1));
-    map.set(from,s.normalizeColor(newRamp[targetIndex]).slice(0,7));
+    map.set(from,s.normalizeColor(newRamp[targetIndex]));
   }
   return map;
 }
@@ -168,7 +168,12 @@ export async function recolorVfx(args) {
             const color=pixels[index];
             if(!color) continue;
             const target=map.get(color.slice(0,7).toLowerCase());
-            if(target) pixels[index]=target+(color.length===9?color.slice(7,9):'ff');
+            if(target) {
+              const oldAlpha=color.length===9?parseInt(color.slice(7,9),16):255;
+              const targetAlpha=parseInt(target.slice(7,9),16);
+              const alpha=Math.round(oldAlpha*targetAlpha/255).toString(16).padStart(2,'0');
+              pixels[index]=target.slice(0,7)+alpha;
+            }
           }
         }
       }
