@@ -28,6 +28,8 @@ import { deleteArtifact, downloadSecret, listArtifacts } from './artifacts.mjs';
 
 import { aiConfig, convertToArt, generateSprite, inpaint } from './ai-art.mjs';
 import { synthesize } from './audio.mjs';
+import { composeVfx, exportVfx, makeVfxLoop, parseEffectSpec, presetInfo, previewVfx, recolorVfx, simulateParticles, vfxThemes } from './vfx.mjs';
+import { presetAliases, presetNames } from '../src/vfx/index.js';
 
 const tools = new Map();
 const version='1.2.0';
@@ -74,12 +76,12 @@ function register(key,title,description,inputShape,output,run,options={}) {
 
 register('get_capabilities','Get Capabilities','Read the server version, enabled features, export formats, and resource limits.',
   {},z.object({
-    version:z.string(),hosted:z.boolean(),ai:z.boolean(),aiProvider:z.enum(['openai','flow']),publicExports:z.boolean(),exportFormats:z.array(z.string()),
+    version:z.string(),hosted:z.boolean(),ai:z.boolean(),aiProvider:z.enum(['openai','flow']),vfxPresets:z.number().int(),publicExports:z.boolean(),exportFormats:z.array(z.string()),
     limits:z.object({maxCanvasDimension:z.number(),maxFrames:z.number(),maxLayers:z.number(),pixelBudget:z.number(),sourceBytes:z.number()}),
   }),() => {
     const config=aiConfig();
     return {
-      version,hosted,ai:config.missing.length===0,aiProvider:config.provider,
+      version,hosted,ai:config.missing.length===0,aiProvider:config.provider,vfxPresets:presetNames.length,
       publicExports:Boolean(hosted && process.env.ASSETSTUDIO_PUBLIC_BLOB_TOKEN && downloadSecret()),exportFormats,
       limits:{maxCanvasDimension:s.MAX_DIMENSION,maxFrames:s.MAX_FRAMES,maxLayers:s.MAX_LAYERS,pixelBudget:s.CELLS,sourceBytes:sourceLimit},
     };
@@ -298,10 +300,43 @@ register('create_bitmap_font','Create Bitmap Font','Create one editable frame pe
 register('export_bitmap_font','Export Bitmap Font','Write a BMFont descriptor and PNG atlas.',
   {...idArg,columns:z.number().int().min(1).max(128).default(16),padding:z.number().int().min(0).max(32).default(1)},
   filesOutput,async (args,{origin})=>exportFont(await read(args),args,origin));
-register('generate_vfx','Generate VFX','Create an editable procedural pixel-art effect.',
-  {preset:z.enum(['explosion','smoke','spark','slash','magic-ring','hit']),
-    frames:z.number().int().min(1).max(60),size:z.number().int().min(4).max(256),palette:paletteInput.optional(),name:s.name.optional(),...clip},
-  s.projectSummary,generateVfx);
+const vfxPresets=[...new Set([...presetNames,...Object.keys(presetAliases)])];
+const vfxColor=s.colorHex;
+const vfxPalette=z.array(vfxColor).min(2).max(16);
+register('generate_vfx','Generate VFX','Create an editable, layered pixel-art effect from a named preset.',
+  {preset:z.enum(vfxPresets),frames:z.number().int().min(1).max(120).optional(),size:z.number().int().min(8).max(512).optional(),
+    width:z.number().int().min(8).max(512).optional(),height:z.number().int().min(8).max(512).optional(),
+    fps:z.number().int().min(1).max(60).optional(),theme:z.enum(['fire','ice','poison','holy','shadow','arcane','electric','nature','blood','water','gold']).optional(),
+    palette:paletteInput.optional(),intensity:z.number().positive().max(3).optional(),direction:z.number().finite().optional(),
+    seed:z.number().int().optional(),loop:z.boolean().optional(),dither:z.enum(['none','bayer4']).optional(),outline:vfxColor.nullable().optional(),
+    name:s.name.optional(),...clip},s.projectSummary,generateVfx);
+register('list_vfx_presets','List VFX Presets','List VFX presets and available theme ramps.',
+  {},z.object({presets:z.array(z.object({name:z.string(),category:z.string(),description:z.string(),loop:z.boolean(),frames:z.number(),width:z.number(),height:z.number(),theme:z.string(),layers:z.array(z.string())})),
+    themes:z.array(z.object({name:z.string(),ramp:z.array(z.string()),glow:z.array(z.string()),smoke:z.array(z.string())}))}),
+  ()=>({presets:presetInfo(),themes:vfxThemes}),{readOnly:true});
+const rawSpec=z.object({}).passthrough();
+register('simulate_particles','Render an EffectSpec as an editable project.','Validate and simulate a deterministic VFX EffectSpec.',
+  {spec:rawSpec,name:s.name.optional(),...clip},s.projectSummary,simulateParticles);
+const composeItem=z.object({preset:z.enum(vfxPresets).optional(),spec:rawSpec.optional(),params:z.record(z.string(),z.unknown()).optional(),
+  offset:z.number().int().nonnegative().default(0),x:s.coord.default(0),y:s.coord.default(0)}).refine(item=>item.preset||item.spec);
+register('compose_vfx','Compose VFX','Layer up to six effects with frame and pixel offsets.',
+  {width:z.number().int().min(8).max(512),height:z.number().int().min(8).max(512),frames:z.number().int().min(1).max(120),
+    fps:z.number().int().min(1).max(60).default(12),items:z.array(composeItem).min(1).max(6),name:s.name.optional(),...clip},
+  s.projectSummary,composeVfx);
+register('recolor_vfx_theme','Recolor VFX Theme','Recolor a VFX project and rerender its stored specification deterministically.',
+  {...revArg,theme:z.enum(['fire','ice','poison','holy','shadow','arcane','electric','nature','blood','water','gold']).optional(),
+    palette:vfxPalette.optional(),...clip},s.mutationResult,recolorVfx,{destructive:true});
+register('make_vfx_loop','Make VFX Loop','Blend the tail into the head with ordered-dither and shorten the clip by crossfade frames.',
+  {...revArg,crossfade:z.number().int().min(1).max(60),...clip},s.mutationResult,makeVfxLoop,{destructive:true});
+register('preview_vfx','Preview VFX','Render a PNG contact sheet over dark, light, or checker backgrounds.',
+  {...idArg,scale:z.number().int().min(1).max(8).default(3),backgrounds:z.array(z.enum(['dark','light','checker'])).min(1).max(3).default(['dark','light'])},
+  imageSchema,async args=>previewVfx((await read(args)).project,args),{readOnly:true,image:true});
+register('export_vfx','Export VFX','Export blend-group atlases and engine runtime metadata.',
+  {...idArg,engine:z.enum(['godot','phaser3','unity','generic']).default('generic'),...clip},
+  filesOutput,async (args,{origin})=>{
+    const record=await read(args);
+    return exportVfx(record.project,args,origin,record.projectId,record.revision);
+  });
 
 register('list_exports','List Exports','List persistent exports and issue fresh download links.',
   {limit:z.number().int().min(1).max(100).default(30),cursor:z.string().max(500).optional()},

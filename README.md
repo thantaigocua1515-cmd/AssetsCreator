@@ -54,3 +54,40 @@ Mặc định dữ liệu nằm trong `.assetstudio/`. Đặt cùng một `ASSET
 Xem [hướng dẫn deploy Vercel và thiết lập GitHub Actions](DEPLOY.md).
 
 Xem [hướng dẫn MCP 1.1](MCP.md) để sử dụng nhiều project, batch, xuất asset cho game engine và cấu hình workspace riêng theo key.
+
+## VFX Toolkit
+
+`generate_vfx` creates editable effects from 35 presets; `simulate_particles` validates and renders an `EffectSpec`, and `compose_vfx` layers up to six effects. `list_vfx_presets` lists the presets and their ramps. Use `preview_vfx`, `recolor_vfx_theme`, and `make_vfx_loop` to inspect and revise an effect, then `export_vfx` for Godot, Phaser 3, Unity, or generic atlases. Legacy preset names (`smoke`, `spark`, `slash`, `magic-ring`, and `hit`) remain accepted.
+
+Themes: fire, ice, poison, holy, shadow, arcane, electric, nature, blood, water, and gold. Each has a hue-shifted ramp plus glow and smoke ramps.
+
+```json
+{
+  "width": 64,
+  "height": 64,
+  "frames": 12,
+  "fps": 12,
+  "seed": 7,
+  "loop": false,
+  "theme": "fire",
+  "dither": "bayer4",
+  "layers": [
+    {
+      "id": "embers",
+      "name": "Embers",
+      "blend": "add",
+      "ramp": "glow",
+      "emitters": [{
+        "shape": { "type": "ring", "x": 0.5, "y": 0.5, "radius": 0.12 },
+        "burst": [{ "count": 24, "at": 0.25 }],
+        "life": [3, 6],
+        "speed": [2, 5],
+        "size": [2, 1],
+        "alpha": [1, 0],
+        "heat": [0.95, 0.25],
+        "particle": "spark"
+      }]
+    }
+  ]
+}
+```

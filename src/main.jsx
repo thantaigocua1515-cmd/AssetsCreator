@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Bone, Box, Cable, Check, ChevronDown, Copy, Download, Film, Grid2X2,
-  Image, FileJson, Layers2, X, Command, Terminal, LockKeyhole,
+  Image, FileJson, Layers2, X, Command, Terminal, LockKeyhole, Sparkles,
 } from 'lucide-react';
 import '@fontsource-variable/geist';
 import '@fontsource/ibm-plex-mono/400.css';
@@ -13,11 +13,13 @@ import { download, downloadCanvas, frameCanvas, makeAtlas } from './project';
 import { useProject } from './useProject';
 
 const SpriteSheet = lazy(() => import('./SpriteSheet'));
+const VfxStudio = lazy(() => import('./VfxStudio'));
 const Rigging = lazy(() => import('./Rigging'));
 const ModelStudio = lazy(() => import('./ModelStudio'));
 const modes = [
   ['pixel', Grid2X2, 'Pixel Studio'],
   ['sheet', Film, 'Sprite Sheet'],
+  ['vfx', Sparkles, 'VFX'],
   ['rig', Bone, 'Rigging'],
   ['model', Box, '3D Model'],
 ];
@@ -97,6 +99,14 @@ function App() {
             if (value) setFrame(0);
             navigate('pixel');
           }} onExport={fn => { exporters.current.sheet = fn; }} notify={notify} />
+        </div>}
+        {used.has('vfx') && <div className="mode-pane" hidden={mode !== 'vfx'}>
+          <VfxStudio project={project} onEdit={value => {
+            if (value && !store.update(value, project)) return false;
+            if (value) setFrame(0);
+            navigate('pixel');
+            return true;
+          }} onExport={fn => { exporters.current.vfx = fn; }} />
         </div>}
         {used.has('rig') && <div className="mode-pane" hidden={mode !== 'rig'}>
           <Rigging key={project.name + ':' + project.width + 'x' + project.height} project={project} index={frame} onExport={fn => { exporters.current.rig = fn; }} notify={notify} />

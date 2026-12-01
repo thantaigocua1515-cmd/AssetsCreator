@@ -7,7 +7,7 @@ import { secureEqual, workspaceDirectory, workspaceScope } from './workspace.mjs
 import { AssetError } from './errors.mjs';
 
 const prefix = 'assetstudio/exports/';
-export const artifactName = /^[a-zA-Z0-9_-]{1,120}\.(png(?:\.meta)?|json|glb|gif|apng|webp|tres|meta|css|zip|tsj|tmj|fnt|wav)$/;
+export const artifactName = /^[a-zA-Z0-9_-]{1,120}\.(png(?:\.meta)?|(?:vfx|unity|phaser3)\.json|json|glb|gif|apng|webp|tres|tscn|meta|css|zip|tsj|tmj|fnt|wav)$/;
 
 export { secureEqual };
 const directory=()=>path.join(workspaceDirectory(dataDir),'exports');
