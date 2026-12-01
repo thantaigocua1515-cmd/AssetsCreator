@@ -117,9 +117,11 @@ export async function composeVfx(args) {
     }
     return {id:`compose-${i}`,name:`frame-${i}`,duration:Math.round(1000/(args.fps??12)),pixels};
   });
+  const singleUnshifted=items.length===1&&items[0].item.offset===0&&!items[0].item.x&&!items[0].item.y;
+  const singleSpec=singleUnshifted?{...items[0].spec,layers:items[0].spec.layers.map(layer=>({...layer,id:`i0-${layer.id}`}))}:undefined;
   return save({name:args.name||'Composed VFX',width:args.width,height:args.height,fps:args.fps??12,kind:'vfx',layers,frames,
     tags:[{name:'effect',from:0,to:args.frames-1,loop:'once'},
-    ],game:{vfx:{...(items.length===1&&items[0].item.offset===0&&!items[0].item.x&&!items[0].item.y?{spec:items[0].spec}:{}),compose:{items:args.items}}}});
+    ],game:{vfx:{...(singleSpec?{spec:singleSpec}:{}),compose:{items:args.items}}}});
 }
 
 function specRamp(spec,layer) {

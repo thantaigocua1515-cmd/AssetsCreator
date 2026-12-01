@@ -174,6 +174,13 @@ test('VFX MCP generation, composition, mutations, preview, and export',async t=>
     const sx=x-5,sy=y-3,expected=sx>=0&&sx<24&&sy>=0&&sy<24?sourceFrame.pixels[layerId][sy*24+sx]:null;
     assert.equal(shiftedFrame.pixels[layerId][y*24+x],expected);
   }
+  const singleComposition=await ok('compose_vfx',{width:24,height:24,frames:6,items:[{preset:'explosion'}]});
+  const compositionBefore=await ok('get_frame',{projectId:singleComposition.projectId,frame:0,includePixels:true,scale:1});
+  await ok('recolor_vfx_theme',{projectId:singleComposition.projectId,revision:0,theme:'ice'});
+  const compositionAfter=await ok('get_frame',{projectId:singleComposition.projectId,frame:0,includePixels:true,scale:1});
+  const compositionInfo=await ok('get_project',{projectId:singleComposition.projectId});
+  assert.deepEqual(compositionInfo.game.vfx.spec.layers.map(layer=>layer.id),compositionInfo.layers.map(layer=>layer.id));
+  assert.notDeepEqual(compositionAfter.pixels,compositionBefore.pixels);
   const recolored=await ok('recolor_vfx_theme',{projectId:legacy.projectId,revision:0,theme:'ice'});
   assert.equal(recolored.revision,1);
   const recolorSpec={width:16,height:16,frames:4,fps:12,seed:8,theme:'fire',dither:'none',cleanup:false,layers:[
