@@ -301,7 +301,12 @@ export async function exportVfx(project,args,origin,projectId,revision) {
       speed:{min:(item.speed?.[0]||0)*(spec.fps||12),max:(item.speed?.[1]||0)*(spec.fps||12)},
       scale:{start:item.size?.[0]||1,end:item.size?.[1]||0},
     })));
-    files.push(await persistFile(`${base}.phaser3.json`,JSON.stringify({atlases,anims:{key:base,frames:project.frames.map((_,index)=>({key:base,frame:index})),frameRate:project.fps,repeat:manifest.loop?-1:0},blendMode:groups.includes('add')?'ADD':'NORMAL',emitters},null,2),'application/json',origin));
+    const anims=Object.fromEntries(groups.map(blend=>{
+      const atlas=atlases[blend];
+      return [blend,{key:atlas.id,frames:atlas.layout.frames.map((frame,index)=>({key:atlas.id,frame:frame.name||`frame-${index}`})),
+        frameRate:project.fps,repeat:manifest.loop?-1:0}];
+    }));
+    files.push(await persistFile(`${base}.phaser3.json`,JSON.stringify({atlases,anims,blendMode:groups.includes('add')?'ADD':'NORMAL',emitters},null,2),'application/json',origin));
   } else if(args.engine==='unity') {
     const atlasMetadata=Object.fromEntries(Object.entries(atlases).map(([blend,value])=>[blend,{
       texture:value.id+'.png',slices:value.layout.frames.map((frame,index)=>({name:frame.name||`frame-${index}`,index,

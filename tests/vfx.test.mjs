@@ -227,4 +227,17 @@ test('VFX MCP generation, composition, mutations, preview, and export',async t=>
   const emitterFile=phaser.files.find(file=>file.name.endsWith('.phaser3.json'));
   assert(emitterFile);
   assert((JSON.parse(await fs.readFile(emitterFile.url,'utf8')).emitters.length)>0);
+  const mixedPhaser=await ok('export_vfx',{projectId:generated.projectId,engine:'phaser3'});
+  const mixedPhaserFile=mixedPhaser.files.find(file=>file.name.endsWith('.phaser3.json'));
+  const mixedPhaserData=JSON.parse(await fs.readFile(mixedPhaserFile.url,'utf8'));
+  const animations=Object.values(mixedPhaserData.anims);
+  assert.equal(animations.length,2);
+  for(const [blend,animation] of Object.entries(mixedPhaserData.anims)) {
+    const atlasId=mixedPhaserData.atlases[blend].id;
+    assert.equal(animation.key,atlasId);
+    for(const frame of animation.frames) assert.equal(frame.key,atlasId);
+  }
+  const singlePhaser=await ok('export_vfx',{projectId:mixedGodot.projectId,engine:'phaser3'});
+  const singlePhaserData=JSON.parse(await fs.readFile(singlePhaser.files.find(file=>file.name.endsWith('.phaser3.json')).url,'utf8'));
+  assert.equal(Object.keys(singlePhaserData.anims).length,1);
 });
