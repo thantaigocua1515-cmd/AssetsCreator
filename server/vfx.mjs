@@ -283,11 +283,11 @@ export async function exportVfx(project,args,origin,projectId,revision) {
     groups.forEach((blend,index)=>scene.push(`[ext_resource type="Texture2D" path="res://${atlases[blend].id}.png" id="${index+1}"]`));
     if(groups.includes('add')) scene.push('[sub_resource type="CanvasItemMaterial" id="AddMaterial"]','blend_mode = 1');
       groups.forEach((blend,index)=>{
-        const frames=atlases[blend].layout.frames;
-        frames.forEach((frame,frameIndex)=>scene.push(`[sub_resource type="AtlasTexture" id="${blend}_${frameIndex}"]`,
-          `atlas = ExtResource("${index+1}")`,`region = Rect2(${frame.x}, ${frame.y}, ${frame.w}, ${frame.h})`));
+      const frames=atlases[blend].layout.frames;
+      frames.forEach((frame,frameIndex)=>scene.push(`[sub_resource type="AtlasTexture" id="${blend}_${frameIndex}"]`,
+        `atlas = ExtResource("${index+1}")`,`region = Rect2(${frame.x}, ${frame.y}, ${frame.w}, ${frame.h})`));
       const animated=frames.map((frame,frameIndex)=>{
-        const linear=spec?.timing==='linear',frameMs=linear?1000/project.fps:(frame.duration??1000/project.fps);
+        const frameMs=frame.duration??1000/project.fps;
         const duration=Number((frameMs*project.fps/1000).toFixed(3));
         const durationText=duration.toFixed(3).replace(/0+$/,'').replace(/\.$/,'.0');
         return `{"duration": ${durationText}, "texture": SubResource("${blend}_${frameIndex}")}`;

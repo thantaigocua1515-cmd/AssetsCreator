@@ -273,7 +273,14 @@ test('VFX MCP generation, composition, mutations, preview, and export',async t=>
   }});
   const linearGodotExport=await ok('export_vfx',{projectId:linearGodot.projectId,engine:'godot'});
   const linearScene=await fs.readFile(linearGodotExport.files.find(file=>file.name.endsWith('.tscn')).url,'utf8');
-  assert.match(linearScene,/"duration": 1\.0/);
+  const linearDuration=Number(linearScene.match(/"duration": ([0-9.]+)/)?.[1]);
+  assert(Math.abs(linearDuration-1)<0.01);
+  await ok('apply_operations',{projectId:linearGodot.projectId,revision:0,operations:[{
+    op:'update_frame',frame:0,duration:125,
+  }]});
+  const editedLinearExport=await ok('export_vfx',{projectId:linearGodot.projectId,engine:'godot'});
+  const editedLinearScene=await fs.readFile(editedLinearExport.files.find(file=>file.name.endsWith('.tscn')).url,'utf8');
+  assert.equal(Number(editedLinearScene.match(/"duration": ([0-9.]+)/)?.[1]),1.5);
   const large=await ok('generate_vfx',{preset:'explosion-large',frames:6,size:24});
   const phaser=await ok('export_vfx',{projectId:large.projectId,engine:'phaser3'});
   const emitterFile=phaser.files.find(file=>file.name.endsWith('.phaser3.json'));
