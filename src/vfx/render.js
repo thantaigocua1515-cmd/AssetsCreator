@@ -51,7 +51,7 @@ function quantize(spec,layer,heat,coverage) {
     const threshold=spec.dither==='bayer4'?(bayer[(Math.floor(i/spec.width)%4)*4+(i%spec.width)%4]+0.5)/16*0.48:0.12;
     if(coverage[i]<threshold) continue;
     const dither=spec.dither==='bayer4'?((bayer[(Math.floor(i/spec.width)%4)*4+(i%spec.width)%4]/16)-0.5)*0.75:0;
-    const brightest=ramp.length-1,highlight=!spec.loop&&heat[i]>=0.97;
+    const brightest=ramp.length-1,highlight=heat[i]>=(spec.loop?0.995:0.97);
     const colorIndex=highlight?brightest:Math.max(0,Math.min(brightest-1,Math.floor(heat[i]*brightest+dither)));
     pixels[i]=ramp[colorIndex];
   }

@@ -58,11 +58,20 @@ export function sampleField(field,px,py,time,context) {
       heat=clamp(0.48+0.22*(1-band/Math.max(0.01,thickness))+0.1*(1-local)); break;
     }
     case 'flash': {
-      const r=radius*(0.35+0.65*smooth(0,0.38,local)),d=Math.hypot(dx*1.08,dy*0.94);
+      const charge=field.mode==='charge',r=radius*(charge?0.08+0.92*smooth(0,0.78,local):0.35+0.65*smooth(0,0.38,local));
+      const d=Math.hypot(dx*1.08,dy*0.94),angle=Math.atan2(dy,dx);
       const edge=r*(0.9+fbm2(dx*12+flow,dy*11-flow,id)*distort);
       const impact=1-smooth(0.03,0.2,Math.abs(local-0.16));
-      mask=inside(edge,0.035,d)*env*(1-smooth(0.34,0.8,local)*0.58);
-      heat=clamp(0.43+0.42*(1-d/Math.max(0.01,edge))+0.16*impact); break;
+      if(field.mode==='star') {
+        const ray=1-smooth(0.13,0.34,Math.abs(Math.sin(angle*4+Math.PI/4)));
+        const burstEnv=local<0.1?1:env;
+        mask=Math.max(inside(edge*0.34,0.025,d),inside(edge,0.025,d)*ray)*burstEnv*(1-smooth(0.06,0.2,local)*0.75);
+        heat=clamp(d<edge*0.36?1:0.76+0.2*ray);
+      } else {
+        mask=inside(edge,0.035,d)*env*(1-smooth(0.34,charge?1:0.8,local)*(charge?0.38:0.58));
+        heat=clamp(0.43+0.42*(1-d/Math.max(0.01,edge))+0.16*impact+(charge&&local>0.78?0.18:0));
+      }
+      break;
     }
     case 'lightning': {
       const angle=(field.angle ?? 90)*Math.PI/180;
@@ -190,33 +199,45 @@ export function sampleField(field,px,py,time,context) {
     }
     case 'aura': {
       const h=field.height??0.76,streamWidth=field.thickness??0.025;
-      for(const side of [-1,1]) {
-        const noise=valueNoise2(dy*8+flow,side*2,id);
-        const center=side*radius*0.68+Math.sin(dy*17+phase*0.7+side)*radius*0.1+noise*radius*0.08;
-        const width=streamWidth*(0.56+0.44*(0.5+0.5*Math.sin(dy*23+phase*1.3+side)));
-        const strands=inside(width,0.009,Math.abs(dx-center))*inside(h*0.5,0.03,Math.abs(dy));
-        const flicker=0.42+0.58*(0.5+0.5*Math.sin(dy*27+phase*1.1+side*2));
-        mask=Math.max(mask,strands*flicker);
+      if(field.mode==='tongues') {
+        const along=clamp((dy+h*0.5)/h);
+        for(const side of [-1,1]) for(let i=-1;i<=1;i++) {
+          const rank=i/1.7,noise=valueNoise2(i*1.7,dy*9-flow,id+side);
+          const center=side*radius*0.68+rank*radius*0.2*along+noise*radius*0.08*(1-along);
+          const width=streamWidth*(0.12+0.88*along)*(0.78+0.22*valueNoise2(i,flow,id));
+          const top=0.12+0.12*valueNoise2(i,side,id+8);
+          const tongue=inside(width,0.008,Math.abs(dx-center))*inside(h*0.5,0.025,Math.abs(dy))*smooth(top,top+0.12,along);
+          mask=Math.max(mask,tongue);
+        }
+        heat=clamp(0.38+0.48*along+n*0.035);
+      } else {
+        for(const side of [-1,1]) {
+          const noise=valueNoise2(dy*8+flow,side*2,id);
+          const center=side*radius*0.68+Math.sin(dy*17+phase*0.7+side)*radius*0.1+noise*radius*0.08;
+          const width=streamWidth*(0.56+0.44*(0.5+0.5*Math.sin(dy*23+phase*1.3+side)));
+          const strands=inside(width,0.009,Math.abs(dx-center))*inside(h*0.5,0.03,Math.abs(dy));
+          const flicker=0.42+0.58*(0.5+0.5*Math.sin(dy*27+phase*1.1+side*2));
+          mask=Math.max(mask,strands*flicker);
+        }
+        heat=clamp(0.38+0.28*(0.5+dy)+n*0.04);
       }
       const topFleck=valueNoise2(dx*24+flow,dy*24-flow,id)>0.86&&dy<-h*0.3?0.25:0;
       mask=Math.max(mask,topFleck)*env;
-      heat=clamp(0.38+0.28*(0.5+dy)+n*0.04); break;
+      break;
     }
     case 'pillar': {
       const h=(field.height??0.88)*(field.mode==='teleport'?0.42+0.58*smooth(0,0.5,local):1);
       const vertical=inside(h/2,0.025,Math.abs(dy));
-      let column=0,hot=0;
-      for(let i=-2;i<=2;i++) {
-        const rank=i/2,offset=rank*radius*1.65;
-        const sway=valueNoise2(dy*8+flow,i*1.2,id)*radius*0.2;
-        const halfWidth=radius*(0.17+0.19*(1-Math.abs(rank)))*(0.55+0.45*(dy+h/2)/h);
-        const strand=inside(halfWidth,0.009,Math.abs(dx-offset-sway))*vertical;
-        const cut=valueNoise2(dx*32+flow,dy*20-flow,id+i)>0.84?0.3:1;
-        column=Math.max(column,strand*cut);
-        if(Math.abs(i)<1) hot=Math.max(hot,strand);
-      }
-      mask=column*env;
-      heat=clamp(0.38+0.3*(0.5-dy/h)+0.18*(hot>0.5?1:0)); break;
+      const along=clamp((dy+h/2)/h);
+      const pinch=field.mode==='teleport'?1-0.92*Math.exp(-Math.pow((local-0.52)/0.11,2)):1;
+      const sway=fbm2(dy*7+flow,phase+id,id)*radius*0.22;
+      const bodyWidth=radius*(0.16+0.84*along)*pinch;
+      const body=inside(bodyWidth,0.012,Math.abs(dx-sway))*vertical;
+      const sideDither=valueNoise2(dx*40+flow,dy*32-flow,id)>0.88?0.24:0;
+      const core=inside(radius*0.22*pinch,0.006,Math.abs(dx-sway))*vertical;
+      mask=Math.max(body,sideDither*inside(radius*1.55,0.08,Math.abs(dx-sway)))*env;
+      if(field.mode==='teleport'&&local>0.78) mask=Math.max(mask,inside(radius*0.34,0.02,Math.hypot(dx,dy))*smooth(0.78,0.9,local)*env);
+      heat=clamp(0.42+0.25*along+0.28*(core>0.5?1:0)); break;
     }
     case 'circle-glyph': {
       const r=Math.hypot(dx,dy),angle=Math.atan2(dy,dx),marks=field.marks??8;
@@ -224,12 +245,32 @@ export function sampleField(field,px,py,time,context) {
       const dr=Math.abs(r-radius*rough),thickness=field.thickness??0.022;
       const rim=inside(thickness,0.007,dr);
       const inner=inside(thickness*0.64,0.006,Math.abs(r-(radius*rough-thickness*1.25)));
+      if(field.mode==='highlight') {
+        const arc=1-smooth(0.2,0.42,Math.abs(wrapAngle(angle-phase+id*0.001)));
+        mask=inside(thickness*1.8,0.012,dr)*arc*env;
+        heat=1;
+        break;
+      }
+      if(field.mode==='ripple') {
+        const waveRadius=radius*(0.12+0.78*local),fade=Math.sin(Math.PI*local);
+        mask=inside(thickness*(1-local*0.5),0.008,Math.abs(r-waveRadius))*fade*env;
+        heat=0.76+0.18*fade;
+        break;
+      }
+      if(field.mode==='haze') {
+        const sparse=valueNoise2(dx*44+id,dy*44-flow,id)>0.88?0.19:0;
+        mask=sparse*inside(radius*0.88,0.06,r)*env;
+        heat=0.52;
+        break;
+      }
       const slot=angle*marks/(Math.PI*2)+phase*0.07,nearest=Math.round(slot);
       const angular=Math.abs(slot-nearest),tick=inside(0.11,0.055,angular)*inside(0.055,0.012,Math.abs(r-radius));
       const runeNoise=valueNoise2(nearest*1.3,flow,id);
       const rune=(nearest%2===0&&runeNoise>0.05)?tick:tick*0.35;
+      const tickAngle=(nearest-phase*0.07)*Math.PI*2/marks;
+      const hotTick=inside(0.014,0.006,Math.hypot(dx-Math.cos(tickAngle)*radius,dy-Math.sin(tickAngle)*radius))*rune;
       mask=Math.max(rim,inner*0.85,rune)*env;
-      heat=inner>0.5?0.42:rune>0.5?0.72:0.82; break;
+      heat=inner>0.5?0.42:hotTick>0.5?1:rune>0.5?0.72:0.82; break;
     }
     case 'splash': {
       if(field.mode==='crystal'||field.mode==='shards') {
@@ -251,17 +292,18 @@ export function sampleField(field,px,py,time,context) {
         const floor=field.floor??radius*0.16;
         for(let i=-2;i<=2;i++) {
           const cx=i*radius*0.26+valueNoise2(i,flow,id)*radius*0.08;
-          const rx=radius*(0.095+0.018*(i%2)),ry=radius*(0.06+(i%2)*0.008);
+          const rx=radius*(0.13+0.02*(i%2)),ry=radius*(0.08+(i%2)*0.01);
           const d=Math.hypot((dx-cx)/rx,(dy-floor)/ry);
           const puddle=inside(1,0.18,d);
           mask=Math.max(mask,puddle);
         }
-        const drops=field.drops??7,fall=smooth(0.18,0.84,local);
+        const drops=field.drops??7,fall=smooth(0.12,0.9,local);
         for(let i=0;i<drops;i++) {
           const seedX=valueNoise2(i*1.7,id,id+13);
-          const x0=seedX*radius*0.82,y0=-radius*(0.28+0.12*(i%3));
-          const dropY=y0+fall*(floor-y0),dropX=x0+valueNoise2(i,flow,id+21)*radius*0.06;
-          const dropRadius=radius*(0.025+0.012*(i%2));
+          const x0=(seedX-0.5)*radius*1.7,y0=-radius*(0.32+0.13*(i%3));
+          const dropY=y0+fall*(floor-y0)-Math.sin(Math.PI*fall)*radius*(0.1+(i%3)*0.03);
+          const dropX=x0+valueNoise2(i,flow,id+21)*radius*0.08;
+          const dropRadius=radius*(0.045+0.02*(i%2));
           mask=Math.max(mask,inside(dropRadius,0.01,Math.hypot(dx-dropX,dy-dropY)));
         }
         mask*=env;

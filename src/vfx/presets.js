@@ -72,16 +72,19 @@ function layerSet(style,direction=0) {
       ];
     case 'spark':
       return [
-        layer('flash','Flash','normal','glow',[field('flash',{window:[0,1],radius:0.22})]),
-        particles('ring',{shape:{radius:0.06},burst:[{count:10,at:0.16},{count:8,at:0.28}],life:[2,5],speed:[2.2,5.2],size:[2,1],
-          heat:[0.9,0.2],gravity:{x:0,y:0.12},particle:'spark',stretch:1.7}),
+        particles('ring',{shape:{radius:0.07},burst:[{count:8,at:0.14}],life:[3,5],speed:[2.4,4.6],size:[2.2,1],
+          heat:[1,0.2],gravity:{x:0,y:0.12},particle:'spark',stretch:1.9}),
+        layer('afterglow','Afterglow','add','glow',[field('flash',{window:[0,1],radius:0.075})]),
+        layer('glow','Hot Core','add','glow',[field('flash',{mode:'star',window:[0,0.08],radius:0.14})]),
+        layer('flash','Star Flash','normal','glow',[field('flash',{mode:'star',window:[0,0.08],radius:0.26})]),
       ];
     case 'critical':
       return [
-        layer('flash','Flash','add','glow',[field('flash',{window:[0,1],radius:0.19})]),
-        layer('core','Core','normal','theme',[field('slash',{window:[0,1],angle:direction-45,sweep:88,radius:0.23,thickness:0.028})]),
-        particles('ring',{shape:{radius:0.07},burst:[{count:18,at:0.16}],life:[3,6],speed:[2.5,5.5],size:[2,1],
-          heat:[0.92,0.18],gravity:{x:0,y:0.14},particle:'spark',stretch:1.8}),
+        particles('ring',{shape:{radius:0.08},burst:[{count:14,at:0.12}],life:[3,6],speed:[2.7,5.5],size:[2.4,1],
+          heat:[1,0.18],gravity:{x:0,y:0.14},particle:'spark',stretch:2}),
+        layer('burst','Jagged Ring','add','glow',[field('shockwave',{window:[0.14,0.82],radius:0.36,thickness:0.025})]),
+        layer('core','Gold Streak','normal','glow',[field('slash',{window:[0.08,0.72],angle:direction-45,sweep:95,radius:0.27,thickness:0.032})]),
+        layer('flash','Star Flash','normal','glow',[field('flash',{mode:'star',window:[0,0.16],radius:0.32})]),
       ];
     case 'dust':
       return [
@@ -109,15 +112,19 @@ function layerSet(style,direction=0) {
     case 'poof':
     case 'smoke':
       return [
+        layer('wisps','Spirit Wisps','add','glow',[],[
+          emitter('ring',{shape:{radius:0.14},burst:[{count:18,at:0.22}],life:[4,8],speed:[0.7,1.8],
+            direction:270,spread:95,radial:true,gravity:{x:0,y:-0.05},size:[2.1,1],heat:[0.98,0.28],alpha:[0.9,0],particle:'spark',stretch:1.5}),
+          emitter('point',{burst:[{count:7,at:0.48}],life:[4,7],speed:[0.45,1.1],direction:270,spread:34,radial:false,
+            gravity:{x:0,y:-0.02},size:[2,1],heat:[1,0.25],alpha:[0.9,0],particle:'star'}),
+        ]),
         layer('smoke','Smoke','normal','smoke',[field('smoke',{window:[0,1],radius:0.39,height:0.78})]),
-        layer('wisps','Wisps','add','glow',[],[emitter('ring',{shape:{radius:0.12},burst:[{count:12,at:0.22}],life:[4,8],speed:[0.7,1.8],
-          direction:270,spread:100,radial:true,gravity:{x:0,y:-0.05},size:[1.8,1],heat:[0.58,0.18],alpha:[0.72,0],particle:'blob',trail:0})]),
       ];
     case 'blood':
       return [
-        layer('splatter','Splatter','normal','theme',[field('splash',{mode:'blood',x:0.5,y:0.58,window:[0,1],radius:0.38,drops:9,floor:0.12})]),
-        layer('drops','Droplets','normal','theme',[],[emitter('point',{burst:[{count:12,at:0.12}],life:[5,9],speed:[1.5,3.4],direction:270,spread:92,
-          radial:true,gravity:{x:0,y:0.32},size:[2.5,1.2],heat:[0.78,0.26],particle:'diamond',spin:10})]),
+        layer('drops','Droplets','normal','theme',[],[emitter('point',{burst:[{count:28,at:0.12}],life:[5,9],speed:[2,4.2],direction:270,spread:102,
+          radial:false,gravity:{x:0,y:0.34},size:[4.5,2.4],heat:[0.86,0.3],particle:'diamond',spin:10})]),
+        layer('splatter','Splatter','normal','theme',[field('splash',{mode:'blood',x:0.5,y:0.58,window:[0,1],radius:0.42,drops:18,floor:0.12})]),
       ];
     case 'slash':
       return [layer('blade','Blade','normal','theme',[field('slash',{window:[0,1],angle:direction-70,sweep:135,radius:0.37,thickness:0.035})])];
@@ -194,56 +201,78 @@ function layerSet(style,direction=0) {
       ];
     case 'glyph':
       return [
-        layer('runes','Runes','normal','theme',[field('circle-glyph',{window:[0,1],radius:0.37,thickness:0.021,marks:12})]),
-        layer('inner','Inner Ring','add','glow',[field('circle-glyph',{window:[0,1],radius:0.23,thickness:0.018,marks:8})]),
         particles('Orbiting Sparks',{shape:{radius:0.32},rate:1,burst:[],window:[0,1],life:[4,7],speed:[0.2,0.55],
           direction:direction+90,spread:12,radial:false,gravity:{x:0,y:0},size:[1.6,1],heat:[0.74,0.16],particle:'star'}),
+        layer('glow','Traveling Rune Glint','add','glow',[field('circle-glyph',{mode:'highlight',window:[0,1],radius:0.37,thickness:0.025})]),
+        layer('haze','Inner Haze','add','glow',[field('circle-glyph',{mode:'haze',window:[0,1],radius:0.3})]),
+        layer('runes','Runes','normal','theme',[field('circle-glyph',{window:[0,1],radius:0.37,thickness:0.021,marks:12})]),
+        layer('inner','Inner Ring','add','glow',[field('circle-glyph',{window:[0,1],radius:0.23,thickness:0.018,marks:8})]),
       ];
     case 'portal':
       return [
+        particles('Inward Spiral Sparks',{shape:{radius:0.34},rate:1.8,burst:[],window:[0,1],life:[5,8],speed:[-1.3,-0.5],
+          direction:direction+90,spread:28,radial:true,gravity:{x:0,y:0},turbulence:{scale:7,strength:1.4},
+          size:[2,1],heat:[0.95,0.22],particle:'spark',stretch:1.6}),
+        layer('glow','Portal Glint','add','glow',[field('circle-glyph',{mode:'highlight',window:[0,1],radius:0.4,thickness:0.027}),
+          field('circle-glyph',{mode:'haze',window:[0,1],radius:0.24})]),
         layer('spiral','Spiral Arms','normal','theme',[field('vortex',{window:[0,1],radius:0.42,innerRadius:0.14,arms:3})]),
-        layer('rim','Portal Rim','add','glow',[field('circle-glyph',{window:[0,1],radius:0.4,thickness:0.022,marks:8})]),
-        particles('Orbiting Motes',{shape:{radius:0.34},rate:1.1,burst:[],window:[0,1],life:[4,7],speed:[0.3,0.6],
-          direction:direction+90,spread:10,radial:false,gravity:{x:0,y:0},size:[1.6,1],heat:[0.72,0.18],particle:'pixel'}),
+        layer('rim','Portal Rim','normal','theme',[field('circle-glyph',{window:[0,1],radius:0.4,thickness:0.022,marks:8})]),
       ];
     case 'teleport':
       return [
-        layer('phase','Phase','normal','theme',[field('pillar',{mode:'teleport',window:[0,1],radius:0.095,height:0.8})]),
-        particles('Rising Fragments',{shape:{radius:0.2},burst:[{count:16,at:0.18}],life:[4,7],speed:[0.6,1.4],
-          direction:270,spread:35,radial:false,gravity:{x:0,y:-0.02},size:[1.6,1],heat:[0.78,0.18],particle:'streak'}),
+        layer('streaks','Rising Streaks','add','glow',[],[
+          emitter('point',{shape:{x:0.5,y:0.82,radius:0.1},burst:[{count:18,at:0.18},{count:8,at:0.72}],life:[4,7],speed:[0.6,1.5],
+            direction:270,spread:30,radial:false,gravity:{x:0,y:-0.02},size:[2,1],heat:[0.9,0.18],particle:'streak',stretch:1.7}),
+        ]),
+        layer('ground','Ground Flash','add','glow',[field('shockwave',{x:0.5,y:0.91,window:[0.64,1],radius:0.2,thickness:0.025}),
+          field('flash',{mode:'star',x:0.5,y:0.52,window:[0.42,0.58],radius:0.2})]),
+        layer('phase','Phase Column','normal','theme',[field('pillar',{mode:'teleport',window:[0,1],radius:0.11,height:0.86})]),
       ];
     case 'shield':
       return [
+        particles('Hex Shimmer',{shape:{radius:0.36},rate:1.2,burst:[{count:4,at:0.28}],window:[0,1],life:[3,5],speed:[0,0.35],
+          direction:270,spread:360,radial:false,size:[2,1],heat:[1,0.24],particle:'star'}),
+        layer('glow','Rim Shimmer','add','glow',[field('circle-glyph',{mode:'highlight',window:[0,1],radius:0.38,thickness:0.03}),
+          field('circle-glyph',{mode:'ripple',window:[0,1],radius:0.38,thickness:0.026})]),
         layer('shield','Shield Rim','normal','theme',[field('shield',{window:[0,1],radius:0.38,thickness:0.024})]),
-        particles('Glints',{shape:{radius:0.36},rate:0.8,burst:[],window:[0,1],life:[2,4],speed:[0,0.2],
-          direction:270,spread:360,radial:false,size:[1.7,1],heat:[0.84,0.22],particle:'star'}),
       ];
     case 'charge':
       return [
-        layer('spiral','Gathering Spiral','normal','theme',[field('vortex',{window:[0,1],radius:0.31,innerRadius:0.055,arms:4})]),
-        particles('Inward Motes',{shape:{radius:0.3},rate:1.5,burst:[{count:8,at:0.35}],window:[0,1],life:[4,7],
-          speed:[-1.2,-0.35],direction:direction+180,spread:25,radial:true,gravity:{x:0,y:0},size:[1.8,1],
-          heat:[0.8,0.24],particle:'pixel'}),
+        layer('burst','Charge Burst','add','glow',[field('flash',{mode:'star',window:[0.84,1],radius:0.3})]),
+        particles('Inward Sparks',{shape:{radius:0.34},rate:2.8,burst:[{count:10,at:0.68}],window:[0,1],life:[4,7],
+          speed:[-2.2,-0.6],direction:direction+180,spread:28,radial:true,gravity:{x:0,y:0},size:[2.5,1],
+          turbulence:{scale:7,strength:1.2},heat:[1,0.22],particle:'spark',stretch:1.5}),
+        layer('core','Growing Core','normal','theme',[field('flash',{mode:'charge',window:[0,1],radius:0.28})]),
+        layer('spiral','Gathering Spiral','normal','theme',[field('vortex',{window:[0,1],radius:0.34,innerRadius:0.055,arms:4})]),
       ];
     case 'heal':
       return [
+        layer('particles','Healing Signs and Sparkles','add','glow',[],[
+          emitter('box',{shape:{x:0.5,y:0.6,width:0.28,height:0.08},burst:[{count:12,at:0.12},{count:9,at:0.58}],life:[5,8],
+            speed:[0.55,1.15],direction:270,spread:32,radial:false,gravity:{x:0,y:-0.02},size:[4,2.8],
+            heat:[1,0.38],alpha:[1,0],particle:'star'}),
+          emitter('box',{shape:{x:0.5,y:0.66,width:0.32,height:0.12},burst:[{count:7,at:0.24},{count:6,at:0.68}],life:[3,6],
+            speed:[0.4,1.05],direction:270,spread:58,radial:false,gravity:{x:0,y:-0.025},size:[2,1],
+            heat:[1,0.3],alpha:[0.95,0],particle:'spark',stretch:1.5}),
+        ]),
+        layer('glow','Ground Glint','add','glow',[field('circle-glyph',{mode:'highlight',x:0.5,y:0.76,window:[0,1],radius:0.24,thickness:0.025})]),
         layer('ground','Ground Ring','normal','theme',[field('circle-glyph',{x:0.5,y:0.76,window:[0,1],radius:0.24,thickness:0.018,marks:8})]),
-        particles('Healing Signs',{shape:{x:0.5,y:0.64,radius:0.2},burst:[{count:10,at:0.14},{count:8,at:0.6}],life:[5,8],
-          speed:[0.25,0.8],direction:270,spread:42,radial:false,gravity:{x:0,y:-0.015},size:[3,1.8],
-          heat:[0.88,0.24],alpha:[0.94,0],particle:'star',spin:8}),
       ];
     case 'buff':
       return [
-        layer('aura','Aura','normal','theme',[field('aura',{window:[0,1],radius:0.34,height:0.82,thickness:0.025})]),
-        layer('sigils','Sigils','add','glow',[field('circle-glyph',{x:0.5,y:0.72,window:[0,1],radius:0.22,thickness:0.018,marks:6})]),
         particles('Motes',{shape:{radius:0.31},rate:0.8,burst:[],window:[0,1],life:[5,8],speed:[0.2,0.55],
           direction:270,spread:70,radial:false,gravity:{x:0,y:-0.02},size:[1.6,1],heat:[0.68,0.2],particle:'star'}),
+        layer('glow','Aura Glint','add','glow',[field('circle-glyph',{mode:'highlight',x:0.5,y:0.72,window:[0,1],radius:0.22,thickness:0.024})]),
+        layer('sigils','Sigils','add','glow',[field('circle-glyph',{x:0.5,y:0.72,window:[0,1],radius:0.22,thickness:0.018,marks:6})]),
+        layer('aura','Flame Tongues','normal','theme',[field('aura',{mode:'tongues',window:[0,1],radius:0.34,height:0.82,thickness:0.045})]),
       ];
     case 'pillar':
       return [
-        layer('column','Light Column','normal','theme',[field('pillar',{window:[0,1],radius:0.085,height:0.96})]),
-        layer('stars','Rising Stars','add','glow',[],[emitter('point',{shape:{x:0.5,y:0.82,radius:0.09},burst:[{count:18,at:0.22}],life:[5,8],
-          speed:[0.45,1.1],direction:270,spread:26,radial:false,gravity:{x:0,y:-0.02},size:[1.8,1],heat:[0.82,0.16],particle:'star'})]),
+        layer('stars','Rising Stars','add','glow',[],[emitter('point',{shape:{x:0.5,y:0.86,radius:0.09},burst:[{count:22,at:0.16},{count:8,at:0.52}],life:[5,8],
+          speed:[0.45,1.1],direction:270,spread:26,radial:false,gravity:{x:0,y:-0.02},size:[1.8,1],heat:[0.9,0.16],particle:'streak',stretch:1.7})]),
+        layer('ground','Ground Flash','add','glow',[field('shockwave',{x:0.5,y:0.92,window:[0.52,1],radius:0.22,thickness:0.025})]),
+        layer('core','Column Core','add','glow',[field('beam',{angle:90,length:1.15,width:0.045,core:0.018})]),
+        layer('column','Light Column','normal','theme',[field('pillar',{window:[0,1],radius:0.1,height:0.96})]),
       ];
     case 'wave':
       return [layer('wave','Shockwave','normal','theme',[field('shockwave',{y:0.64,window:[0,1],radius:0.36,thickness:0.03})])];
