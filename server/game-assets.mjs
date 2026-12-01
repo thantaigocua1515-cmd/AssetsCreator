@@ -11,6 +11,7 @@ import { allocate, pngContent } from './preview.mjs';
 import { paletteFor } from './palette.mjs';
 import { slug } from './filenames.mjs';
 import { PNG } from 'pngjs';
+import { generateVfx as generateVfxToolkit } from './vfx.mjs';
 
 export const templates = ['character-4dir','character-8dir','topdown-rpg-character','platformer-character','item-icons-16','ui-9slice','vfx-strip','bitmap-font'];
 
@@ -328,32 +329,4 @@ export async function exportFont(record,args,origin) {
     persistFile(base+'.fnt',lines.join('\n')+'\n','text/plain',origin)])};
 }
 
-function effect(preset,x,y,progress,i) {
-  const radius=Math.hypot(x,y), angle=Math.atan2(y,x);
-  const noise=(Math.sin(13.1*x+23.7*y+12.4*i)*8999.31)%1;
-  switch(preset) {
-    case 'explosion': return radius+noise*0.16<0.25+Math.sin(progress*Math.PI)*0.68 ? 1-radius : 0;
-    case 'smoke': return Math.hypot(x,y+progress*0.5)+noise*0.14<0.25+progress*0.48 ? (1-progress)*0.6+noise*0.3 : 0;
-    case 'spark': return radius<0.18+progress*0.7 && Math.min(Math.abs(x),Math.abs(y))<0.085*(1-progress) ? 1-radius*0.45 : 0;
-    case 'slash': return Math.abs(radius-0.65)<0.18*(1-progress) && Math.abs(angle-progress*4+2)<1.12 ? 1-Math.abs(radius-0.65) : 0;
-    case 'magic-ring': return Math.abs(radius-0.25-progress*0.63)<0.1 ? 0.75+noise*0.2 : 0;
-    case 'hit': return radius<0.55*(1-progress) && (Math.abs(x)+Math.abs(y)<0.3 || Math.abs(Math.abs(x)-Math.abs(y))<0.08) ? 1 : 0;
-  }
-}
-export async function generateVfx(args) {
-  const palette=args.palette ? paletteFor(args.palette) : ['#92365eff','#e95f55ff','#ff9d2eff','#ffdc80ff','#fff7d3ff'];
-  const {size,frames,preset}=args;
-  enforceBudget(size,size,frames,1);
-  const project=newProject(args.name || preset,size,size);
-  project.kind='vfx';project.palette=palette;project.frames=[];
-  for (let i=0;i<frames;i++) {
-    const frame=insertFrame(project,{name:`${preset}-${i}`});
-    const data=project.frames[frame.index].pixels.base, progress=i/frames;
-    for(let y=0;y<size;y++) for(let x=0;x<size;x++) {
-      const strength=effect(preset,(x+0.5)/size*2-1,(y+0.5)/size*2-1,progress,i);
-      if(strength>0) data[y*size+x]=palette[Math.min(palette.length-1,Math.floor(strength*palette.length))];
-    }
-  }
-  operations.get('set_tag').run(project,{name:preset,from:0,to:frames-1,loop:'once'});
-  return summary(await createProject(project));
-}
+export const generateVfx=generateVfxToolkit;
