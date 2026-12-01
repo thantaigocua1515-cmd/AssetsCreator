@@ -6,22 +6,28 @@ const smooth = (a,b,value) => {
   return t*t*(3-2*t);
 };
 const inside = (edge,soft,value) => 1-smooth(edge-soft,edge+soft,value);
+const wrapAngle = angle => ((angle+Math.PI*3)%(Math.PI*2))-Math.PI;
+function segmentDistance(x,y,x0,y0,x1,y1) {
+  const dx=x1-x0,dy=y1-y0;
+  const t=clamp(((x-x0)*dx+(y-y0)*dy)/Math.max(1e-6,dx*dx+dy*dy));
+  return Math.hypot(x-(x0+dx*t),y-(y0+dy*t));
+}
 
 export const fieldTypes = ['shockwave','flash','lightning','beam','slash','fire','smoke','vortex','shield','aura','pillar','circle-glyph','splash'];
 export const fieldDefaults = {
-  shockwave:{radius:0.48,thickness:0.065,distort:0.12},
-  flash:{radius:0.34,distort:0.08},
-  lightning:{angle:90,length:0.82,width:0.025,branches:3},
-  beam:{angle:0,length:0.85,width:0.09,core:0.025},
-  slash:{radius:0.36,thickness:0.075,angle:-55,sweep:125,distort:0.1},
-  fire:{radius:0.3,height:0.7,distort:0.18},
-  smoke:{radius:0.31,height:0.68,distort:0.14},
-  vortex:{radius:0.38,arms:3,distort:0.12},
-  shield:{radius:0.39,thickness:0.065,distort:0.08},
-  aura:{radius:0.38,thickness:0.06,distort:0.08},
-  pillar:{radius:0.23,height:0.88,distort:0.14},
-  'circle-glyph':{radius:0.34,thickness:0.045,marks:8,distort:0.04},
-  splash:{radius:0.37,drops:7,distort:0.14},
+  shockwave:{radius:0.42,thickness:0.035,distort:0.16},
+  flash:{radius:0.2,distort:0.16},
+  lightning:{angle:90,length:1.55,width:0.018,branches:4},
+  beam:{angle:0,length:0.9,width:0.05,core:0.018},
+  slash:{radius:0.36,thickness:0.035,angle:-55,sweep:125,distort:0.13},
+  fire:{radius:0.3,height:0.7,distort:0.2},
+  smoke:{radius:0.31,height:0.68,distort:0.2},
+  vortex:{radius:0.38,arms:3,distort:0.1},
+  shield:{radius:0.39,thickness:0.024,distort:0.1},
+  aura:{radius:0.32,thickness:0.025,distort:0.12},
+  pillar:{radius:0.08,height:0.88,distort:0.18},
+  'circle-glyph':{radius:0.34,thickness:0.022,marks:8,distort:0.08},
+  splash:{radius:0.37,drops:7,distort:0.18},
 };
 
 export function sampleField(field,px,py,time,context) {
@@ -31,125 +37,254 @@ export function sampleField(field,px,py,time,context) {
   const [start,end]=field.window || [0,1];
   if (t<start || t>end) return null;
   const local=clamp((t-start)/Math.max(0.001,end-start));
-  const env=clamp(Math.min(local*8+0.35,(1-local)*5+0.4));
+  const env=loop?1:(local<0.08?0.32+0.68*smooth(0,0.2,local):1-smooth(0.78,1,local));
   const id=field.seed ?? seed;
-  const phase=loop ? Math.sin(t*Math.PI*2) : t;
-  const n=fbm2(dx*4+id*0.0001,dy*4-phase*0.8,id);
+  const phase=loop?t*Math.PI*2:local*Math.PI*2;
+  const flow=loop?phase:local*2.4;
+  const n=fbm2(dx*5+Math.sin(phase)*0.3,dy*5+Math.cos(phase)*0.3,id);
   const distort=field.distort ?? fieldDefaults[field.type]?.distort ?? 0.1;
-  const rough=1+n*distort;
   const radius=field.radius ?? 0.35;
   let mask=0,heat=field.heat ?? 0.78;
   switch(field.type) {
     case 'shockwave': {
-      const r=radius*(0.09+0.91*local);
-      const d=Math.hypot(dx,dy);
-      const band=Math.abs(d-r*rough);
-      mask=inside((field.thickness ?? 0.065)*(1-local*0.38),0.025,band)*env;
-      heat=clamp(0.48+0.32*(1-band/Math.max(0.01,(field.thickness ?? 0.065)*(1-local*0.38)))+0.2*(1-local)); break;
+      const r=radius*(0.08+0.92*smooth(0,0.72,local));
+      const d=Math.hypot(dx,dy),angle=Math.atan2(dy,dx);
+      const rough=1+fbm2(Math.cos(angle)*3+Math.sin(phase)*0.3,Math.sin(angle)*3+Math.cos(phase)*0.3,id)*distort;
+      const late=smooth(0.68,1,local),thickness=(field.thickness??0.035)*(1-late*0.72);
+      const band=Math.abs(d-r*rough-Math.sin(angle*5+id)*0.008);
+      const gaps=valueNoise2(Math.cos(angle)*4+phase*0.08,Math.sin(angle)*4,id);
+      const broken=1-smooth(0.36-late*0.42,0.72-late*0.42,gaps);
+      mask=inside(thickness,0.007,band)*env*(1-broken*late*0.85);
+      heat=clamp(0.48+0.22*(1-band/Math.max(0.01,thickness))+0.1*(1-local)); break;
     }
     case 'flash': {
-      const r=radius*(0.12+0.88*local);
-      const d=Math.hypot(dx*1.03,dy*0.94);
-      const rays=Math.abs(Math.sin(Math.atan2(dy,dx)*9+n*1.7))*0.1;
-      mask=inside(r*rough+rays,0.05,d)*(1-smooth(0.2,1,local)*0.72)*env;
-      heat=clamp((0.48+0.52*(1-d/Math.max(0.01,r*rough+rays)))*(0.88+0.12*(1-local))); break;
+      const r=radius*(0.35+0.65*smooth(0,0.38,local)),d=Math.hypot(dx*1.08,dy*0.94);
+      const edge=r*(0.9+fbm2(dx*12+flow,dy*11-flow,id)*distort);
+      const impact=1-smooth(0.03,0.2,Math.abs(local-0.16));
+      mask=inside(edge,0.035,d)*env*(1-smooth(0.34,0.8,local)*0.58);
+      heat=clamp(0.43+0.42*(1-d/Math.max(0.01,edge))+0.16*impact); break;
     }
     case 'lightning': {
       const angle=(field.angle ?? 90)*Math.PI/180;
       const u=dx*Math.cos(angle)+dy*Math.sin(angle), v=-dx*Math.sin(angle)+dy*Math.cos(angle);
-      const length=field.length ?? 0.82, width=field.width ?? 0.025;
-      const jag=valueNoise2(u*15+id*0.01,phase*4,id)*0.18;
-      const core=inside(width,0.012,Math.abs(v-jag))*inside(length/2,0.08,Math.abs(u));
+      const length=field.length??1.55,width=field.width??0.025,segments=field.segments??12;
+      const along=clamp((u+length/2)/length),slot=along*segments,segment=Math.min(segments-1,Math.floor(slot));
+      const at=slot-segment;
+      const jitter=index=>valueNoise2(index*0.73,id*0.001,id+17)*0.13;
+      const center=jitter(segment)+(jitter(segment+1)-jitter(segment))*at+Math.sin(flow*2+segment)*0.004;
+      let bolt=inside(width,0.006,Math.abs(v-center))*inside(length/2,0.04,Math.abs(u));
       let branches=0;
-      const count=field.branches ?? 3;
+      const count=field.branches??4;
       for(let i=0;i<count;i++) {
-        const at=-length*0.34+(i+1)*length/(count+1), side=(i%2?1:-1)*(0.1+(i%3)*0.035);
-        const branch=inside(0.012,0.018,Math.hypot(u-at,v-side))*inside(0.16,0.08,Math.hypot(u-at,v-side));
-        branches=Math.max(branches,branch);
+        const branchU=-length*0.32+(i+1)*length/(count+1);
+        const branchSlot=clamp((branchU+length/2)/length)*segments,branchSegment=Math.min(segments-1,Math.floor(branchSlot));
+        const branchT=branchSlot-branchSegment;
+        const branchV=jitter(branchSegment)+(jitter(branchSegment+1)-jitter(branchSegment))*branchT;
+        const side=i%2?1:-1,branchLength=length*(0.12+(i%3)*0.035);
+        const distance=segmentDistance(u,v,branchU,branchV,branchU+side*branchLength,branchV+side*(0.08+(i%2)*0.025));
+        branches=Math.max(branches,inside(width*0.72,0.006,distance));
       }
-      mask=Math.max(core,branches*0.8)*env; heat=0.96; break;
+      const afterglow=0.52+0.28*Math.max(0,Math.sin(local*31+id)*Math.sin(local*9+1));
+      mask=Math.max(bolt,branches*0.8)*env*afterglow;
+      heat=clamp(bolt>0.45?0.96:0.7); break;
     }
     case 'beam': {
       const angle=(field.angle ?? 0)*Math.PI/180;
       const u=dx*Math.cos(angle)+dy*Math.sin(angle), v=-dx*Math.sin(angle)+dy*Math.cos(angle);
-      const len=(field.length ?? 0.85)*(0.45+0.55*local);
-      const wobble=n*0.025+Math.sin(u*17+phase*4)*0.015;
-      const body=inside(field.width ?? 0.09,0.035,Math.abs(v-wobble))*inside(len/2,0.08,Math.abs(u));
-      const heart=inside(field.core ?? 0.025,0.018,Math.abs(v-wobble))*inside(len/2,0.08,Math.abs(u));
-      mask=Math.max(body*0.78,heart)*env; heat=heart?1:0.68; break;
+      const len=(field.length??0.9)*(0.88+0.12*smooth(0,0.3,local));
+      const wobble=fbm2(u*5+flow,phase+id*0.001,id)*0.018;
+      const taper=0.35+0.65*Math.sin(Math.PI*clamp((u+len/2)/len));
+      const body=inside((field.width??0.05)*taper,0.012,Math.abs(v-wobble))*inside(len/2,0.035,Math.abs(u));
+      const core=inside(field.core??0.018,0.007,Math.abs(v-wobble))*inside(len/2,0.035,Math.abs(u));
+      const fleck=valueNoise2(u*38+flow,v*38,id)>0.78?0.35:1;
+      mask=Math.max(body*0.72,core)*env*fleck;
+      heat=core>0.4?0.92:0.64; break;
     }
     case 'slash': {
       const angle=Math.atan2(dy,dx)*180/Math.PI;
-      const sweep=field.sweep ?? 125, startAngle=(field.angle ?? -55)+(loop?phase*360:local*35);
-      let delta=((angle-startAngle+540)%360)-180;
-      const d=Math.hypot(dx,dy), r=radius*(0.7+0.3*local);
-      mask=inside((field.thickness ?? 0.075),0.03,Math.abs(d-r*rough))*inside(sweep/2,12,Math.abs(delta))*env;
-      heat=0.62+0.35*(1-local); break;
+      const sweep=field.sweep??125,startAngle=(field.angle??-55)+(loop?phase*40:local*35);
+      const delta=wrapAngle((angle-startAngle)*Math.PI/180)*180/Math.PI;
+      const d=Math.hypot(dx,dy),r=radius*(0.72+0.28*smooth(0,0.5,local));
+      const rough=1+fbm2(dx*12+flow,dy*12-flow,id)*distort;
+      const centerLine=inside(field.thickness??0.035,0.009,Math.abs(d-r*rough));
+      const angular=inside(sweep/2,8,Math.abs(delta));
+      const notches=valueNoise2(angle*2+flow,id*0.001,id)>0.9?0.35:1;
+      mask=centerLine*angular*env*notches;
+      heat=0.58+0.28*(1-local); break;
     }
     case 'fire': {
-      const h=field.height ?? 0.7, rise=dy+local*0.08, along=clamp((rise+h*0.5)/h);
-      const sway=(valueNoise2(dx*8+phase*2,dy*5,id)-0.5)*distort;
-      const tongue=Math.sin(dx*18+phase*3+n*3)*0.065+Math.sin(dx*9-phase*2)*0.035;
-      const width=Math.min(0.44,radius*(0.16+0.84*along)+tongue*along+sway);
-      mask=inside(width,0.04,Math.abs(dx))*inside(h/2,0.08,Math.abs(rise))*env;
-      heat=0.44+0.54*along; break;
+      if(field.mode==='blast'||field.mode==='orb') {
+        const growth=field.mode==='orb'?0.82+0.08*Math.sin(phase):smooth(0,0.42,local);
+        const decay=field.mode==='orb'?0:smooth(0.58,1,local);
+        const r=radius*(field.mode==='orb'?growth:0.08+0.92*growth)*(1-decay*0.34);
+        const d=Math.hypot(dx,dy),noise=fbm2(dx*9+Math.sin(phase)*0.25,dy*9+Math.cos(phase)*0.25,id);
+        const edge=r*(0.86+noise*0.24),impact=field.mode==='orb'?0:1-smooth(0.02,0.14,Math.abs(local-0.16));
+        const fragments=valueNoise2(dx*21+flow,dy*21-flow,id);
+        const breakup=smooth(0.55,0.92,local)*smooth(-0.05,0.5,fragments);
+        mask=inside(edge,0.045,d)*env*(1-breakup*0.78);
+        heat=clamp(0.34+0.42*(1-d/Math.max(0.01,edge))+impact*0.13);
+      } else {
+        const h=field.height??0.7,along=clamp((dy+h*0.5)/h),count=field.tongues??5;
+        let flame=0,hotCore=0;
+        for(let i=0;i<count;i++) {
+          const rank=count===1?0:i/(count-1)-0.5,localNoise=valueNoise2(i*1.7,dy*7-flow,id+i);
+          const top=0.06+0.2*(0.5+0.5*valueNoise2(i*2,id,id+31));
+          if(along<top) continue;
+          const center=rank*radius*0.8*(0.35+0.65*along)+localNoise*radius*0.08*(1-along);
+          const tongueWidth=radius*(0.015+0.31*along)*(0.72+0.28*valueNoise2(i*2,flow,id+11));
+          const taper=inside(tongueWidth,0.012,Math.abs(dx-center));
+          const lobe=inside(h*0.5,0.025,Math.abs(dy))*smooth(top,top+0.13,along);
+          flame=Math.max(flame,taper*lobe);
+        }
+        const core=inside(radius*0.14,0.012,Math.abs(dx))*inside(h*0.12,0.02,Math.abs(dy-h*0.37));
+        hotCore=core*(along>0.76?1:0);
+        mask=Math.max(flame,hotCore)*env;
+        heat=clamp(0.34+0.43*along+0.17*(hotCore>0.35?1:0)+n*0.025);
+      }
+      break;
     }
     case 'smoke': {
-      const rise=dy+(field.height ?? 0.68)*(0.42-local*0.4);
-      let puff=0;
-      for(let i=0;i<4;i++) {
-        const cy=0.22-i*0.14, cx=Math.sin(phase*2+i*1.8+id)*0.12;
-        const d=Math.hypot(dx-cx,rise-cy);
-        puff=Math.max(puff,inside(radius*(0.44+i*0.08)*(1+n*distort),0.045,d)*(1-i*0.1));
+      const h=field.height??0.68;
+      let best=0,shading=0;
+      for(let i=0;i<5;i++) {
+        const birth=i*0.1;
+        if(!loop&&local<birth) continue;
+        const age=loop?(local+i*0.18)%1:clamp((local-birth)/0.72);
+        const cx=Math.sin(phase*0.8+i*2.1+id)*radius*0.22+(i-2)*radius*0.08;
+        const cy=h*0.22-age*h*0.5-i*h*0.018;
+        const puffRadius=radius*(0.22+i*0.025+0.13*age);
+        const puffNoise=fbm2((dx-cx)*12+flow*0.22,(dy-cy)*12-flow*0.18,id+i);
+        const d=Math.hypot((dx-cx)*0.94,(dy-cy)*1.05);
+        const puff=inside(puffRadius*(0.82+puffNoise*0.26),0.035,d);
+        const pores=clamp(0.78+valueNoise2(dx*22+flow,dy*22-flow,id+i)*0.52);
+        const fade=loop?1:1-smooth(0.76,1,age);
+        const value=puff*pores*fade;
+        if(value>best) {
+          best=value;
+          const litTop=clamp((cy+puffRadius-dy)/(2*puffRadius));
+          shading=0.2+0.56*litTop;
+        }
       }
-      mask=puff*env; heat=0.28+0.24*(1-local); break;
+      mask=best*env; heat=shading||0.34; break;
     }
     case 'vortex': {
-      const r=Math.hypot(dx,dy), angle=Math.atan2(dy,dx);
-      const arms=field.arms ?? 3, twist=angle*arms-r*20+phase*2;
-      const band=Math.abs(Math.sin(twist+n*1.5));
-      mask=inside(0.31,0.17,band)*inside(radius,0.09,r)*env;
-      heat=0.45+0.4*(1-r/Math.max(radius,0.01)); break;
+      const r=Math.hypot(dx,dy),angle=Math.atan2(dy,dx),arms=field.arms??3;
+      const twist=angle*arms-Math.log(r+0.04)*3.6+phase*0.55;
+      const arm=inside(0.08,0.045,Math.abs(Math.sin(twist+n*0.15)));
+      const edge=inside(radius,0.045,r),center=smooth(field.innerRadius??0.09,(field.innerRadius??0.09)+0.04,r);
+      const gaps=valueNoise2(Math.cos(angle)*5+flow,Math.sin(angle)*5-flow,id)>0.78?0.35:1;
+      mask=arm*edge*center*gaps*env;
+      heat=0.5+0.28*(1-r/Math.max(radius,0.01)); break;
     }
     case 'shield': {
-      const r=Math.hypot(dx*0.9,dy), angle=Math.atan2(dy,dx);
-      const open=Math.abs(((angle*180/Math.PI+90+540)%360)-180);
-      mask=inside(0.065,0.026,Math.abs(r-radius*rough))*inside(160,18,open)*env;
-      heat=0.7+0.22*(1-local); break;
+      const r=Math.hypot(dx*0.92,dy),angle=Math.atan2(dy,dx);
+      const rough=1+fbm2(dx*8+flow,dy*8-flow,id)*distort;
+      const band=Math.abs(r-radius*rough),thickness=field.thickness??0.024;
+      const bottom= Math.abs(wrapAngle(angle-Math.PI/2));
+      const gap=smooth(0.24,0.37,bottom);
+      const rim=inside(thickness,0.008,band)*gap;
+      const highlight=1-smooth(0.42,0.58,Math.abs(wrapAngle(angle+Math.PI/2)));
+      const dots=valueNoise2(dx*48+id,dy*48-flow,id)>0.79&&r<radius-thickness*1.4?0.28:0;
+      mask=Math.max(rim,dots)*env;
+      heat=rim>0.7?0.58+0.27*highlight:0.36; break;
     }
     case 'aura': {
-      const r=Math.hypot(dx*0.82,dy), band=Math.abs(r-radius*rough);
-      const runes=Math.abs(Math.sin(Math.atan2(dy,dx)*10+phase*2));
-      mask=Math.max(inside(0.055,0.025,band),inside(0.16,0.05,r)*inside(0.35,0.14,runes))*env;
-      heat=0.66+0.23*(1-local); break;
+      const h=field.height??0.76,streamWidth=field.thickness??0.025;
+      for(const side of [-1,1]) {
+        const noise=valueNoise2(dy*8+flow,side*2,id);
+        const center=side*radius*0.68+Math.sin(dy*17+phase*0.7+side)*radius*0.1+noise*radius*0.08;
+        const width=streamWidth*(0.56+0.44*(0.5+0.5*Math.sin(dy*23+phase*1.3+side)));
+        const strands=inside(width,0.009,Math.abs(dx-center))*inside(h*0.5,0.03,Math.abs(dy));
+        const flicker=0.42+0.58*(0.5+0.5*Math.sin(dy*27+phase*1.1+side*2));
+        mask=Math.max(mask,strands*flicker);
+      }
+      const topFleck=valueNoise2(dx*24+flow,dy*24-flow,id)>0.86&&dy<-h*0.3?0.25:0;
+      mask=Math.max(mask,topFleck)*env;
+      heat=clamp(0.38+0.28*(0.5+dy)+n*0.04); break;
     }
     case 'pillar': {
-      const h=(field.height ?? 0.88)*(0.36+0.64*local), yTop=-h*0.5;
-      const taper=radius*(0.45+0.55*(dy-yTop+h)/(h+0.01));
-      const jag=(Math.sin(dy*24+n*8+phase*2)*0.025+Math.sin(dy*11-id)*0.02);
-      const edge=(n-0.5)*distort+(valueNoise2(dx*10,dy*3,id)-0.5)*0.08+jag;
-      const cap=h/2+(valueNoise2(dx*9,id,phase)-0.5)*0.12;
-      mask=inside(taper+edge,0.045,Math.abs(dx))*inside(cap,0.08,Math.abs(dy-yTop-h/2))*env;
-      heat=clamp(0.52+0.33*(1-Math.abs(dx)/Math.max(0.01,taper))+0.15*(1-local)); break;
+      const h=(field.height??0.88)*(field.mode==='teleport'?0.42+0.58*smooth(0,0.5,local):1);
+      const vertical=inside(h/2,0.025,Math.abs(dy));
+      let column=0,hot=0;
+      for(let i=-2;i<=2;i++) {
+        const rank=i/2,offset=rank*radius*1.65;
+        const sway=valueNoise2(dy*8+flow,i*1.2,id)*radius*0.2;
+        const halfWidth=radius*(0.17+0.19*(1-Math.abs(rank)))*(0.55+0.45*(dy+h/2)/h);
+        const strand=inside(halfWidth,0.009,Math.abs(dx-offset-sway))*vertical;
+        const cut=valueNoise2(dx*32+flow,dy*20-flow,id+i)>0.84?0.3:1;
+        column=Math.max(column,strand*cut);
+        if(Math.abs(i)<1) hot=Math.max(hot,strand);
+      }
+      mask=column*env;
+      heat=clamp(0.38+0.3*(0.5-dy/h)+0.18*(hot>0.5?1:0)); break;
     }
     case 'circle-glyph': {
-      const r=Math.hypot(dx,dy), angle=Math.atan2(dy,dx);
-      const marks=field.marks ?? 8, tick=Math.abs(Math.sin(angle*marks/2));
-      const ring=inside(field.thickness ?? 0.045,0.025,Math.abs(r-radius*rough));
-      const ticks=inside(0.11,0.045,tick)*inside(0.11,0.05,Math.abs(r-radius));
-      mask=Math.max(ring*(tick>0.55?0.45:1),ticks)*env; heat=0.76+0.2*(1-local); break;
+      const r=Math.hypot(dx,dy),angle=Math.atan2(dy,dx),marks=field.marks??8;
+      const rough=1+fbm2(dx*10+flow,dy*10-flow,id)*distort;
+      const dr=Math.abs(r-radius*rough),thickness=field.thickness??0.022;
+      const rim=inside(thickness,0.007,dr);
+      const inner=inside(thickness*0.64,0.006,Math.abs(r-(radius*rough-thickness*1.25)));
+      const slot=angle*marks/(Math.PI*2)+phase*0.07,nearest=Math.round(slot);
+      const angular=Math.abs(slot-nearest),tick=inside(0.11,0.055,angular)*inside(0.055,0.012,Math.abs(r-radius));
+      const runeNoise=valueNoise2(nearest*1.3,flow,id);
+      const rune=(nearest%2===0&&runeNoise>0.05)?tick:tick*0.35;
+      mask=Math.max(rim,inner*0.85,rune)*env;
+      heat=inner>0.5?0.42:rune>0.5?0.72:0.82; break;
     }
     case 'splash': {
-      const r=Math.hypot(dx,dy), angle=Math.atan2(dy,dx);
-      const spokes=Math.sin(angle*(field.drops ?? 7)+n*2+phase*0.8);
-      const edge=radius*(0.55+0.3*spokes+0.1*n)*(0.75+0.25*local);
-      mask=inside(edge,0.045,r)*env;
-      for(let i=0;i<(field.drops ?? 7);i++) {
-        const a=i*Math.PI*2/(field.drops ?? 7)+0.25;
-        const d=Math.hypot(dx-Math.cos(a)*radius*0.82,dy-Math.sin(a)*radius*0.82);
-        mask=Math.max(mask,inside(0.045,0.025,d)*env);
+      if(field.mode==='crystal'||field.mode==='shards') {
+        const count=field.mode==='crystal'?6:8,reach=radius*(field.mode==='crystal'?0.52:0.12+0.42*smooth(0,0.7,local));
+        for(let i=0;i<count;i++) {
+          const angle=i*Math.PI*2/count+(field.mode==='shards'?i*0.07:0);
+          const cx=Math.cos(angle)*reach*(field.mode==='crystal'?0.84:0.62),cy=Math.sin(angle)*reach*(field.mode==='crystal'?0.84:0.62);
+          const shardAngle=angle+(field.mode==='crystal'?(i%2?0.75:-0.75):0);
+          const rx=dx-cx,ry=dy-cy,u=rx*Math.cos(shardAngle)+ry*Math.sin(shardAngle),v=-rx*Math.sin(shardAngle)+ry*Math.cos(shardAngle);
+          const length=radius*(field.mode==='crystal'?0.15:0.2),width=length*0.34;
+          const shard=inside(1,0.08,Math.abs(u)/length+Math.abs(v)/width);
+          const facet=inside(width*0.16,0.006,Math.abs(v-u*0.2));
+          mask=Math.max(mask,shard*(facet>0.1?0.72:1));
+        }
+        const center=inside(radius*0.12,0.02,Math.hypot(dx,dy));
+        mask=Math.max(mask,center*0.6)*env;
+        heat=0.58+0.21*(1-Math.min(1,Math.hypot(dx,dy)/Math.max(radius,0.01)));
+      } else if(field.mode==='blood') {
+        const floor=field.floor??radius*0.16;
+        for(let i=-2;i<=2;i++) {
+          const cx=i*radius*0.26+valueNoise2(i,flow,id)*radius*0.08;
+          const rx=radius*(0.095+0.018*(i%2)),ry=radius*(0.06+(i%2)*0.008);
+          const d=Math.hypot((dx-cx)/rx,(dy-floor)/ry);
+          const puddle=inside(1,0.18,d);
+          mask=Math.max(mask,puddle);
+        }
+        const drops=field.drops??7,fall=smooth(0.18,0.84,local);
+        for(let i=0;i<drops;i++) {
+          const seedX=valueNoise2(i*1.7,id,id+13);
+          const x0=seedX*radius*0.82,y0=-radius*(0.28+0.12*(i%3));
+          const dropY=y0+fall*(floor-y0),dropX=x0+valueNoise2(i,flow,id+21)*radius*0.06;
+          const dropRadius=radius*(0.025+0.012*(i%2));
+          mask=Math.max(mask,inside(dropRadius,0.01,Math.hypot(dx-dropX,dy-dropY)));
+        }
+        mask*=env;
+        heat=clamp(0.42+0.27*(0.5-dy)+0.08*(1-local));
+      } else {
+        const rise=smooth(0,0.38,local),fall=smooth(0.55,1,local),h=field.height??radius*1.15;
+        const body=inside(radius*0.34,0.04,Math.abs(dx))*inside(h*0.14,0.025,Math.abs(dy-h*0.1));
+        let arcs=0,droplets=0;
+        for(const side of [-1,1]) {
+          const u=Math.abs(dx)/Math.max(radius,0.01);
+          if(u<=1) {
+            const curve=-h*0.82*Math.sin(Math.PI*u)*rise+h*0.38*fall;
+            const noise=fbm2(dx*13+flow,dy*13-flow,id);
+            const crown=inside(h*0.035,0.012,Math.abs(dy-curve-noise*h*0.035))*inside(radius,0.04,Math.abs(dx));
+            arcs=Math.max(arcs,crown);
+            const beadX=side*radius*(0.24+0.58*u),beadY=curve-h*0.06;
+            droplets=Math.max(droplets,inside(radius*0.035,0.012,Math.hypot(dx-beadX,dy-beadY))*smooth(0.12,0.28,local));
+          }
+        }
+        mask=Math.max(body,arcs,droplets)*env*(1-smooth(0.76,1,local)*0.8);
+        heat=clamp(0.42+0.3*(1-Math.abs(dy)/Math.max(h,0.01))+0.05*n);
       }
-      heat=clamp(0.48+0.42*(1-r/Math.max(0.01,edge))); break;
+      break;
     }
   }
   if (mask<=0.02) return null;

@@ -24,8 +24,15 @@ function originFor(shape,width,height,rng) {
 function shapeHit(type,dx,dy,size,angle,stretch) {
   const cosine=Math.cos(angle),sine=Math.sin(angle),x=dx*cosine+dy*sine,y=-dx*sine+dy*cosine;
   const r=Math.max(0.45,size/2);
-  if(type==='circle'||type==='blob') return Math.hypot(x/r,y/r)<(type==='blob'?0.8+0.16*Math.sin(x*2+y*3):1);
-  if(type==='diamond') return Math.abs(x)+Math.abs(y)<r*1.65;
+  if(type==='circle') return Math.hypot(x/r,y/r)<1;
+  if(type==='blob') {
+    const theta=Math.atan2(y,x),edge=0.88+0.12*Math.sin(theta*3+0.7)+0.06*Math.sin(theta*5-1.3);
+    return Math.hypot(x/r,y/r)<edge;
+  }
+  if(type==='diamond') {
+    const aspect=Math.max(0.65,Math.min(1.6,stretch/Math.max(size,0.75)));
+    return Math.abs(x)/(r*aspect)+Math.abs(y)/(r/aspect)<1.65;
+  }
   if(type==='star') return Math.abs(x)<r*0.32&&Math.abs(y)<r*1.65 || Math.abs(y)<r*0.32&&Math.abs(x)<r*1.65 || Math.abs(x-y)<r*0.36&&Math.abs(x)<r || Math.abs(x+y)<r*0.36&&Math.abs(x)<r;
   if(type==='ring') return Math.abs(Math.hypot(x,y)-r*0.8)<0.8;
   if(type==='streak'||type==='spark') {

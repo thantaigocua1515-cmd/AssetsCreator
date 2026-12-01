@@ -51,7 +51,8 @@ function quantize(spec,layer,heat,coverage) {
     const threshold=spec.dither==='bayer4'?(bayer[(Math.floor(i/spec.width)%4)*4+(i%spec.width)%4]+0.5)/16*0.48:0.12;
     if(coverage[i]<threshold) continue;
     const dither=spec.dither==='bayer4'?((bayer[(Math.floor(i/spec.width)%4)*4+(i%spec.width)%4]/16)-0.5)*0.75:0;
-    const colorIndex=Math.max(0,Math.min(ramp.length-1,Math.floor(heat[i]*ramp.length+dither)));
+    const brightest=ramp.length-1,highlight=!spec.loop&&heat[i]>=0.97;
+    const colorIndex=highlight?brightest:Math.max(0,Math.min(brightest-1,Math.floor(heat[i]*brightest+dither)));
     pixels[i]=ramp[colorIndex];
   }
   if(spec.cleanup) {
@@ -79,7 +80,7 @@ function quantize(spec,layer,heat,coverage) {
 }
 
 export function renderEffect(input,{from=0,to=input?.frames}={}) {
-  const spec={fps:12,seed:1,loop:false,dither:'none',cleanup:true,...input};
+  const spec={fps:12,seed:1,loop:false,dither:'bayer4',cleanup:true,...input};
   validate(spec);
   const layers=spec.layers.map(layer=>({id:layer.id,name:layer.name,visible:true,opacity:layer.opacity??1,blend:layer.blend??'normal'}));
   const frames=[];
